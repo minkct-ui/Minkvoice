@@ -113,3 +113,31 @@ def test_cancel(demo_pipeline):
     req = pipeline.TTSRequest(text="Xin chào.", voice=Voice(engine="demo", voice="beep-low"))
     with pytest.raises(Cancelled):
         asyncio.run(pipeline.generate(req, cancel=ev))
+
+
+def test_safe_name_ascii():
+    from minkvoice.pipeline import _safe_name
+    assert _safe_name("Xin chào, Đà Lạt!") == "Xin_chao_Da_Lat"
+    assert _safe_name("???") == "doan"
+
+
+def test_probe_without_ffprobe(tmp_path, monkeypatch):
+    from minkvoice import audio
+    monkeypatch.setenv("MINKVOICE_NO_FFPROBE", "1")
+    audio.run_ffmpeg(["-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=1.5", "-f", "lavfi",
+                      "-i", "sine=duration=1.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                      "-shortest", str(tmp_path / "v.mp4")])
+    info = audio.probe(str(tmp_path / "v.mp4"))
+    assert info["has_video"] and info["has_audio"] and (info["width"], info["height"]) == (320, 240)
+    assert 1.3 < info["duration"] < 1.8
+
+
+def test_loudness_normalized_to_target(tmp_path):
+    from minkvoice import audio
+
+    pcm = audio.run_ffmpeg(["-f", "lavfi", "-i", "sine=f=440:d=4:sample_rate=24000", "-af", "volume=-12dB",
+                            "-ac", "1", "-f", "s16le", "-"])
+    out = str(tmp_path / "x.wav")
+    audio.export(pcm, out, "wav", loudnorm=True)
+    lufs = audio.measure_loudness(out)
+    assert lufs is not None and abs(lufs - audio.LOUDNESS_TARGET) < 1.0

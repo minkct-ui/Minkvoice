@@ -14,14 +14,15 @@ except ImportError:
 a = Analysis(
     [os.path.join(ROOT, "MinkVoice.py")],
     pathex=[ROOT],
-    datas=[(os.path.join(ROOT, "minkvoice", "static"), os.path.join("minkvoice", "static"))],
+    datas=[(os.path.join(ROOT, "minkvoice", "static"), os.path.join("minkvoice", "static")),
+           (os.path.join(ROOT, "minkvoice", "fonts"), os.path.join("minkvoice", "fonts"))],
     hiddenimports=hidden,
     excludes=["tkinter", "matplotlib", "numpy", "PIL", "pytest", "IPython", "pandas"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
 exe = EXE(
-    pyz, a.scripts, [],
+    pyz, a.scripts, [("X utf8_mode=1", None, "OPTION")],
     exclude_binaries=True,
     name="MinkVoice",
     icon=os.path.join(ROOT, "assets", "MinkVoice.ico"),

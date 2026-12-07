@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 from dataclasses import dataclass
 
 import threading
 from typing import Callable
 
 from .audio import probe, run_ffmpeg, run_video
+from .paths import FONTS_DIR
 from .subtitles import Cue, to_srt, wrap_lines
 
 
 @dataclass
 class SubStyle:
     mode: str = "burn"  # none | soft | burn
-    font: str = "Arial"
+    font: str = "Liberation Sans"  # font đi kèm app (giống Arial, đủ dấu tiếng Việt)
     size_px: int = 0  # 0 = tự động theo khung hình
     color: str = "#FFFFFF"
     outline_color: str = "#000000"
@@ -88,6 +90,19 @@ def write_subs(cues: list[dict], path: str, delay_ms: int, line_chars: int) -> N
 def write_ass(cues: list[dict], path: str, delay_ms: int, width: int, height: int, style: SubStyle) -> None:
     with open(path, "w", encoding="utf-8") as f:
         f.write(ass_document(cues, delay_ms, width, height, style))
+
+
+def ass_filter(work_dir: str, style: SubStyle) -> str:
+    """Bộ lọc vẽ phụ đề, kèm font đi theo app (Liberation Sans, đủ dấu tiếng Việt).
+
+    Không phụ thuộc font cài trên máy -> chữ có dấu luôn hiển thị đúng trên mọi máy Windows.
+    """
+    dst = os.path.join(work_dir, "fonts")
+    os.makedirs(dst, exist_ok=True)
+    for name in os.listdir(FONTS_DIR):
+        if name.endswith(".ttf"):
+            shutil.copyfile(os.path.join(FONTS_DIR, name), os.path.join(dst, name))
+    return "ass=subs.ass:fontsdir=fonts"
 
 
 def merge_into_video(
@@ -168,7 +183,7 @@ def merge_into_video(
     if fit != "cut" and total > vinfo["duration"] + 0.05:
         vf.append(f"tpad=stop_mode=clone:stop_duration={total - vinfo['duration'] + 0.5:.3f}")
     if style.mode == "burn" and cues:
-        vf.append("ass=subs.ass")
+        vf.append(ass_filter(work_dir, style))
     tail = []
     if sub_idx is not None:
         tail += ["-map", f"{sub_idx}:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=vie"]
@@ -235,7 +250,7 @@ def video_from_image(
     vf.append("setsar=1,format=yuv420p")
     if style.mode == "burn" and cues:
         write_ass(cues, os.path.join(work_dir, "subs.ass"), 0, w, h, style)
-        vf.append("ass=subs.ass")
+        vf.append(ass_filter(work_dir, style))
 
     fc = [f"[0:v]{','.join(vf)}[vout]"]
     fmt = "aformat=sample_rates=48000:channel_layouts=stereo"

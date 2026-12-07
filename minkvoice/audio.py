@@ -212,18 +212,67 @@ def pcm_ms(pcm: bytes) -> int:
     return int(len(pcm) / BYTES_PER_SAMPLE / SAMPLE_RATE * 1000)
 
 
-def export_file(wav_path: str, out_path: str, fmt: str = "mp3", loudnorm: bool = False) -> None:
-    """Chuyển file WAV tạm thành định dạng cuối (đọc từ đĩa, không giữ cả bài trong RAM)."""
+LOUDNESS_TARGET = -16.0  # LUFS, chuẩn phổ biến cho video mạng xã hội / podcast
+
+
+def measure_loudness(wav_path: str) -> float | None:
+    """Đo độ to tích hợp (LUFS) bằng ebur128 — chỉ đọc 1 lượt, rất nhanh (~850x thời gian thực)."""
+    import re
+
+    proc = subprocess.run([ffmpeg_bin(), "-hide_banner", "-nostdin", "-i", wav_path,
+                           "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+                          capture_output=True, **_popen_kwargs(True))
+    text = proc.stderr.decode("utf-8", "replace")
+    m = re.findall(r"I:\s+(-?\d+(?:\.\d+)?) LUFS", text)
+    if proc.returncode != 0 or not m:
+        return None
+    value = float(m[-1])
+    return value if value > -70 else None  # gần như im lặng -> không chỉnh
+
+
+def loudness_gain(wav_path: str) -> float:
+    """Mức tăng/giảm (dB) để đưa file về LOUDNESS_TARGET."""
+    lufs = measure_loudness(wav_path)
+    if lufs is None:
+        return 0.0
+    return max(-20.0, min(24.0, LOUDNESS_TARGET - lufs))
+
+
+def gain_filter(gain_db: float) -> str:
+    """Chỉnh âm lượng tuyến tính + chặn đỉnh ở -1.5 dBFS.
+
+    Nhanh hơn loudnorm động nhiều lần (loudnorm nâng mẫu lên 192 kHz) và giữ nguyên
+    nhịp điệu tự nhiên của giọng đọc."""
+    return f"volume={gain_db:.2f}dB,alimiter=limit=0.84:level=false:attack=5:release=50"
+
+
+def export_file(wav_path: str, out_path: str, fmt: str = "mp3", loudnorm: bool = False,
+                gain_db: float | None = None, *, total_s: float | None = None,
+                progress: Callable[[float], None] | None = None,
+                cancel: threading.Event | None = None) -> float | None:
+    """Chuyển file WAV tạm thành định dạng cuối (đọc từ đĩa, không giữ cả bài trong RAM).
+
+    loudnorm=True: đo độ to rồi chỉnh về -16 LUFS (trả về mức dB đã dùng để
+    áp dụng y hệt cho các file con). gain_db: dùng mức có sẵn, khỏi đo lại."""
+    if loudnorm and gain_db is None:
+        gain_db = loudness_gain(wav_path)
+    same = os.path.abspath(wav_path) == os.path.abspath(out_path)
+    target = out_path + ".tmp." + fmt if same else out_path
     args = ["-i", wav_path]
-    if loudnorm:
-        args += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
+    if gain_db is not None:
+        args += ["-af", gain_filter(gain_db)]
     if fmt == "wav":
-        args += ["-ar", "48000", "-acodec", "pcm_s16le", out_path]
+        args += ["-ar", "48000", "-acodec", "pcm_s16le"]
     elif fmt == "m4a":
-        args += ["-ar", "48000", "-c:a", "aac", "-b:a", "192k", out_path]
+        args += ["-ar", "48000", "-c:a", "aac", "-b:a", "192k"]
     else:
-        args += ["-ar", "48000", "-c:a", "libmp3lame", "-b:a", "192k", out_path]
-    run_ffmpeg(args, low_priority=True)
+        args += ["-ar", "48000", "-c:a", "libmp3lame", "-b:a", "192k"]
+    if same:
+        args += ["-f", {"wav": "wav", "m4a": "ipod"}.get(fmt, "mp3")]
+    run_ffmpeg(args + [target], low_priority=True, total_s=total_s, progress=progress, cancel=cancel)
+    if same:
+        os.replace(target, out_path)
+    return gain_db
 
 
 def export(pcm: bytes, out_path: str, fmt: str = "mp3", loudnorm: bool = False) -> None:
@@ -242,9 +291,38 @@ def export(pcm: bytes, out_path: str, fmt: str = "mp3", loudnorm: bool = False) 
         os.remove(tmp)
 
 
+def _probe_with_ffmpeg(path: str) -> dict:
+    """Đọc thông tin media chỉ bằng ffmpeg (khi không có ffprobe)."""
+    import re
+
+    proc = subprocess.run([ffmpeg_bin(), "-hide_banner", "-nostdin", "-i", path], capture_output=True,
+                          **_popen_kwargs(False))
+    text = proc.stderr.decode("utf-8", "replace")
+    if "Input #0" not in text:
+        raise FFmpegError("Không đọc được file media: " + text.strip()[-300:])
+    m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", text)
+    duration = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+    video = None
+    for line in text.splitlines():
+        if re.search(r"Stream #\S+.*: Video:", line) and "attached pic" not in line:
+            video = re.search(r"[ ,](\d{2,5})x(\d{2,5})[ ,\[]", line)
+            if video:
+                break
+    return {
+        "duration": duration,
+        "has_audio": re.search(r"Stream #\S+.*: Audio:", text) is not None,
+        "has_video": video is not None,
+        "width": int(video.group(1)) if video else 0,
+        "height": int(video.group(2)) if video else 0,
+    }
+
+
 def probe(path: str) -> dict:
+    exe = bundled_tool("ffprobe") or shutil.which("ffprobe")
+    if not exe or os.environ.get("MINKVOICE_NO_FFPROBE") == "1":
+        return _probe_with_ffmpeg(path)
     proc = subprocess.run(
-        [_tool("ffprobe"), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
+        [exe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
         capture_output=True, **_popen_kwargs(False),
     )
     if proc.returncode != 0:

@@ -187,7 +187,12 @@ def _speakers_map(req: TTSRequest) -> tuple[dict[str, Voice], dict[str, str]]:
 
 
 def _safe_name(s: str) -> str:
-    s = re.sub(r"[^\w\-]+", "_", s, flags=re.UNICODE).strip("_")
+    """Tên file không dấu, chỉ ký tự an toàn (mở được trên mọi phần mềm dựng phim / ZIP cũ)."""
+    import unicodedata
+
+    s = s.replace("đ", "d").replace("Đ", "D")
+    s = unicodedata.normalize("NFD", s).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^A-Za-z0-9\-]+", "_", s).strip("_")
     return s[:40] or "doan"
 
 
@@ -305,17 +310,22 @@ def _assemble(req, plan, keys, display, job_id, job_dir, report, cancel) -> dict
             if seg_writer:
                 seg_writer.close()
 
-    report(0.9, "Đang xuất file âm thanh…")
+    report(0.88, "Đang xuất file âm thanh…")
     audio_name = f"giong-noi.{ext}"
-    audio.export_file(tmp_wav, os.path.join(job_dir, audio_name), ext, req.loudnorm)
+    total_s = pos_ms / 1000
+    gain = audio.export_file(
+        tmp_wav, os.path.join(job_dir, audio_name), ext, req.loudnorm, total_s=total_s,
+        progress=lambda f: report(0.88 + 0.06 * f, "Đang xuất file âm thanh…"), cancel=cancel)
     os.remove(tmp_wav)
     for i, (wav_path, final) in enumerate(seg_files):
         if cancel.is_set():
             raise audio.Cancelled()
-        report(0.93 + 0.05 * i / max(1, len(seg_files)), "Đang xuất từng đoạn…")
-        if final != wav_path:
-            audio.export_file(wav_path, final, ext, req.loudnorm)
-            os.remove(wav_path)
+        report(0.94 + 0.05 * i / max(1, len(seg_files)), "Đang xuất từng đoạn…")
+        # cùng một mức chỉnh âm lượng với file chính -> các đoạn đều nhau, khỏi đo lại
+        if final != wav_path or gain is not None:
+            audio.export_file(wav_path, final, ext, gain_db=gain)
+            if final != wav_path:
+                os.remove(wav_path)
 
     with open(os.path.join(job_dir, "phu-de.srt"), "w", encoding="utf-8") as f:
         f.write(to_srt(cues, req.sub_line_chars, req.show_speaker))

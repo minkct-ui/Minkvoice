@@ -21,7 +21,7 @@ from . import __version__, pipeline, tasks
 from .audio import FFmpegError, video_encoder
 from .engines import TTSError, available_engines
 from .normalize import apply_custom_dict, normalize as normalize_text
-from .paths import DATA_DIR, LOG_FILE, STATIC_DIR, VIDEOS_DIR, open_in_explorer
+from .paths import DATA_DIR, FROZEN, IS_WINDOWS, LOG_FILE, STATIC_DIR, VIDEOS_DIR, create_desktop_shortcut, open_in_explorer
 from .script import PAUSE_RE, Voice
 from .video import SubStyle, merge_into_video, video_from_image
 
@@ -97,7 +97,17 @@ def _local_only(request: Request) -> None:
 # ---------------------------------------------------------------------------
 @app.get("/api/info")
 def info():
-    return {"app": "MinkVoice", "version": __version__, "data_dir": DATA_DIR}
+    return {"app": "MinkVoice", "version": __version__, "data_dir": DATA_DIR,
+            "can_shortcut": FROZEN and IS_WINDOWS}
+
+
+@app.post("/api/shortcut")
+def shortcut(request: Request):
+    _local_only(request)
+    try:
+        return {"ok": True, "path": create_desktop_shortcut()}
+    except Exception as exc:  # noqa: BLE001
+        return _error(ValueError(f"Không tạo được lối tắt: {exc}"))
 
 
 @app.get("/api/voices")
@@ -425,6 +435,12 @@ def setup_logging() -> None:
         stream = open(LOG_FILE + ".console", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         sys.stdout = sys.stdout or stream
         sys.stderr = sys.stderr or stream
+    # Cửa sổ dòng lệnh Windows mặc định cp1252/cp437 -> chuyển sang UTF-8 để in được tiếng Việt
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     root = logging.getLogger("minkvoice")

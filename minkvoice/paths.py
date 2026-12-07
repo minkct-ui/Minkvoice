@@ -16,6 +16,7 @@ else:
     RES_DIR = APP_DIR
 
 STATIC_DIR = os.path.join(RES_DIR, "minkvoice", "static")
+FONTS_DIR = os.path.join(RES_DIR, "minkvoice", "fonts")
 
 
 def _default_data_dir() -> str:
@@ -61,3 +62,24 @@ def open_in_explorer(path: str) -> None:
         subprocess.Popen(["open", path])
     else:
         subprocess.Popen(["xdg-open", path])
+
+
+def create_desktop_shortcut() -> str:
+    """Tạo lối tắt MinkVoice ngoài Desktop (chỉ bản exe trên Windows)."""
+    import subprocess
+
+    if not (FROZEN and IS_WINDOWS):
+        raise RuntimeError("Chỉ dùng cho bản cài đặt trên Windows.")
+    exe = sys.executable.replace("'", "''")
+    folder = APP_DIR.replace("'", "''")
+    ps = (
+        "$d=[Environment]::GetFolderPath('Desktop');"
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'MinkVoice.lnk'));"
+        f"$s.TargetPath='{exe}';$s.WorkingDirectory='{folder}';$s.IconLocation='{exe},0';"
+        "$s.Description='MinkVoice - giọng nói tiếng Việt';$s.Save();Write-Output (Join-Path $d 'MinkVoice.lnk')"
+    )
+    out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                         capture_output=True, text=True, creationflags=0x08000000, timeout=30)
+    if out.returncode != 0:
+        raise RuntimeError(out.stderr.strip()[-300:] or "PowerShell lỗi")
+    return out.stdout.strip()

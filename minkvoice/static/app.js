@@ -631,6 +631,8 @@ $('#wall-dim').oninput = e => { appear.dim = +e.target.value; saveAppear(); };
 $('#wall-blur').onchange = e => { appear.blur = e.target.checked; saveAppear(); };
 $('#ap-lite').onchange = e => { appear.lite = e.target.checked; saveAppear(); };
 $('#ap-mink').onchange = e => { appear.mink = e.target.checked; saveAppear(); };
+$('#btn-shortcut').onclick = () => api('/api/shortcut', { method: 'POST' })
+  .then(() => toast('Đã tạo lối tắt MinkVoice ngoài Desktop!', true)).catch(e => toast(e.message));
 $('#ap-reset').onclick = () => { appear = Object.assign({}, window.MV_APPEAR_DEFAULT); saveAppear(); };
 $('#wall-remove').onclick = () => { localStorage.removeItem('mv.wall'); saveAppear(); };
 $('#wall-file').onchange = async e => {
@@ -660,6 +662,7 @@ setInterval(ping, 20000);  // nhịp tim: app tự tắt khi bạn đóng hết 
 api('/api/info').then(i => {
   $('#foot').innerHTML = `MinkVoice ${i.version} · Dữ liệu lưu tại <a href="#" id="foot-folder">${escapeHtml(i.data_dir)}</a>`;
   $('#foot-folder').onclick = e => { e.preventDefault(); openFolder({}); };
+  $('#btn-shortcut').classList.toggle('hidden', !i.can_shortcut);
 }).catch(() => {});
 loadSettings();
 renderDict();
