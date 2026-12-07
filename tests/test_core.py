@@ -1,0 +1,76 @@
+import asyncio
+import os
+
+import pytest
+
+from minkvoice.normalize import normalize, read_number
+from minkvoice.script import Voice, parse_script
+from minkvoice.subtitles import align_units, chunk_sentence
+
+
+@pytest.mark.parametrize("n,expected", [
+    (0, "không"), (15, "mười lăm"), (21, "hai mươi mốt"), (24, "hai mươi tư"), (105, "một trăm linh năm"),
+    (1005, "một nghìn không trăm linh năm"), (2024, "hai nghìn không trăm hai mươi tư"),
+    (1_500_000, "một triệu năm trăm nghìn"), (2_000_000_000, "hai tỷ"),
+])
+def test_read_number(n, expected):
+    assert read_number(n) == expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("Giá 2.490.000đ", "Giá hai triệu bốn trăm chín mươi nghìn đồng"),
+    ("giảm 20%", "giảm hai mươi phần trăm"),
+    ("Ngày 15/08/2024", "Ngày mười lăm tháng tám năm hai nghìn không trăm hai mươi tư"),
+    ("lúc 14h30", "lúc mười bốn giờ ba mươi phút"),
+    ("tại TP.HCM", "tại thành phố Hồ Chí Minh"),
+    ("18-24°C", "mười tám đến hai mươi tư độ xê"),
+    ("Gọi 0912345678", "Gọi không chín một hai ba bốn năm sáu bảy tám"),
+    ("thứ 4", "thứ tư"),
+    ("Q.1", "quận một"),
+])
+def test_normalize(text, expected):
+    assert normalize(text) == expected
+
+
+def test_custom_dict():
+    assert normalize("Xem YouTube", [{"from": "YouTube", "to": "diu túp"}]) == "Xem diu túp"
+
+
+def test_parse_dialogue_and_pauses():
+    a, b = Voice(voice="A"), Voice(voice="B")
+    segs = parse_script("Mở đầu.\n\nNam: Xin chào. [ngắt 1s] Tạm biệt.\nNữ: Chào anh.", a, {"Nam": a, "Nữ": b}, 300)
+    kinds = [(s.kind, s.speaker, s.pause_ms) for s in segs]
+    assert kinds[0] == ("speech", "", 0)
+    assert ("pause", "", 1000) in kinds
+    assert segs[-1].speaker == "nữ" and segs[-1].voice is b
+
+
+def test_chunk_sentence_limits_length():
+    s = "Em muốn đi một nơi thật yên tĩnh, có núi, có rừng thông, có không khí trong lành và nhiều quán cà phê đẹp."
+    chunks = chunk_sentence(s, 50)
+    assert " ".join(chunks) == s
+    assert all(len(c) <= 60 for c in chunks)
+
+
+def test_align_units_with_words():
+    units = ["xin chào.", "tạm biệt."]
+    words = [(100, 400, "xin"), (400, 800, "chào"), (1200, 1500, "tạm"), (1500, 1900, "biệt")]
+    assert align_units(units, words, 2000) == [(100, 800), (1200, 1900)]
+
+
+def test_align_units_without_words_interpolates():
+    res = align_units(["một hai ba.", "bốn năm sáu."], [], 2000, 0, 2000)
+    assert res[0][0] == 0 and res[-1][1] == 2000 and res[0][1] <= res[1][0]
+
+
+def test_pipeline_demo(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINKVOICE_FAKE", "1")
+    from minkvoice import pipeline
+    monkeypatch.setattr(pipeline, "JOBS_DIR", str(tmp_path / "jobs"))
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path / "cache"))
+    req = pipeline.TTSRequest(text="Xin chào các bạn.\n\nHôm nay là 15/8.", voice=Voice(engine="demo", voice="beep-low"))
+    meta = asyncio.run(pipeline.generate(req))
+    job = tmp_path / "jobs" / meta["id"]
+    assert (job / "giong-noi.mp3").stat().st_size > 0
+    assert "Hôm nay là 15/8." in (job / "phu-de.srt").read_text(encoding="utf-8")
+    assert meta["duration_ms"] > 1000 and len(meta["cues"]) == 2

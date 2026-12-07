@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MinkVoice — Giọng nói tiếng Việt cho video</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◉</span>
+    <div>
+      <h1>MinkVoice</h1>
+      <p>Văn bản → giọng nói tiếng Việt, phụ đề và ghép vào video</p>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="tts">🎙️ Tạo giọng nói</button>
+    <button class="tab" data-tab="merge">🎬 Ghép vào video</button>
+    <button class="tab" data-tab="image">🖼️ Video từ ảnh</button>
+    <button class="tab" data-tab="dict">📖 Từ điển phát âm</button>
+    <button class="tab" data-tab="history">🕘 Lịch sử</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ TẠO GIỌNG NÓI ============ -->
+  <section id="tab-tts" class="panel active">
+    <div class="grid">
+      <div class="card editor">
+        <div class="row">
+          <input id="title" type="text" placeholder="Tên bản ghi (không bắt buộc)">
+          <select id="template">
+            <option value="">📄 Mẫu kịch bản…</option>
+          </select>
+        </div>
+        <div class="toolbar">
+          <span class="muted">Chèn:</span>
+          <button class="chip" data-insert="[ngắt 0.5s]">⏸ ngắt 0.5s</button>
+          <button class="chip" data-insert="[ngắt 1s]">⏸ ngắt 1s</button>
+          <button class="chip" data-insert="[ngắt 2s]">⏸ ngắt 2s</button>
+          <span class="spacer"></span>
+          <button class="chip" id="btn-preview-norm">👁 Xem văn bản sẽ đọc</button>
+          <button class="chip" id="btn-clear">🗑 Xoá</button>
+        </div>
+        <textarea id="text" spellcheck="false" placeholder="Nhập hoặc dán văn bản tiếng Việt vào đây…
+
+Mẹo:
+• Dòng trống giữa các đoạn = nghỉ một nhịp.
+• [ngắt 1s] để dừng 1 giây.
+• Bật “Hội thoại nhiều giọng” rồi viết  Nam: …  /  Nữ: …  để mỗi người một giọng."></textarea>
+        <div class="stats" id="stats">0 ký tự · 0 từ · ~0 giây</div>
+        <div id="norm-preview" class="norm-preview hidden"></div>
+      </div>
+
+      <div class="card settings">
+        <h3>Giọng đọc</h3>
+        <label>Giọng
+          <select id="voice"></select>
+        </label>
+        <div class="slider">
+          <label>Tốc độ <b id="rate-val">0%</b></label>
+          <input id="rate" type="range" min="-50" max="100" step="5" value="0">
+        </div>
+        <div class="slider">
+          <label>Cao độ <b id="pitch-val">0 Hz</b></label>
+          <input id="pitch" type="range" min="-30" max="30" step="1" value="0">
+        </div>
+        <div class="slider">
+          <label>Âm lượng <b id="volume-val">0%</b></label>
+          <input id="volume" type="range" min="-50" max="50" step="5" value="0">
+        </div>
+        <div class="row">
+          <button id="btn-sample" class="ghost">🔊 Nghe thử giọng</button>
+          <button id="btn-reset" class="ghost">↺ Mặc định</button>
+        </div>
+        <audio id="sample-audio" class="hidden" controls></audio>
+
+        <h3>Tuỳ chọn</h3>
+        <label class="check"><input id="normalize" type="checkbox" checked> Chuẩn hoá số, ngày, tiền, viết tắt</label>
+        <label class="check"><input id="loudnorm" type="checkbox" checked> Cân bằng âm lượng chuẩn video (-16 LUFS)</label>
+        <label>Nghỉ giữa các đoạn
+          <select id="para-pause">
+            <option value="0">Không nghỉ</option>
+            <option value="250">Ngắn (0.25s)</option>
+            <option value="400" selected>Vừa (0.4s)</option>
+            <option value="700">Dài (0.7s)</option>
+            <option value="1200">Rất dài (1.2s)</option>
+          </select>
+        </label>
+
+        <label class="check"><input id="dialogue" type="checkbox"> Hội thoại nhiều giọng</label>
+        <div id="speakers" class="speakers hidden">
+          <p class="muted small">Viết <code>Tên: lời thoại</code> ở đầu dòng. Tên phải khớp bảng dưới.</p>
+          <div id="speaker-list"></div>
+          <button id="btn-add-speaker" class="ghost small">＋ Thêm nhân vật</button>
+          <label class="check"><input id="show-speaker" type="checkbox"> Hiện tên nhân vật trong phụ đề</label>
+        </div>
+
+        <details>
+          <summary>Nâng cao</summary>
+          <label>Định dạng
+            <select id="fmt">
+              <option value="mp3">MP3 (nhẹ, phổ biến)</option>
+              <option value="wav">WAV (chất lượng gốc, cho dựng phim)</option>
+              <option value="m4a">M4A / AAC</option>
+            </select>
+          </label>
+          <label>Độ dài tối đa mỗi câu phụ đề
+            <select id="sub-max">
+              <option value="50">Ngắn — 50 ký tự (TikTok/Shorts)</option>
+              <option value="80" selected>Vừa — 80 ký tự</option>
+              <option value="120">Dài — 120 ký tự</option>
+            </select>
+          </label>
+          <label class="check"><input id="split-files" type="checkbox"> Xuất thêm từng đoạn thành file riêng (để đặt theo cảnh)</label>
+        </details>
+
+        <button id="btn-generate" class="primary big">🎙️ Tạo giọng nói</button>
+      </div>
+    </div>
+
+    <div id="result" class="card result hidden">
+      <div class="result-head">
+        <div>
+          <h3 id="result-title"></h3>
+          <p class="muted" id="result-info"></p>
+        </div>
+        <div class="row wrap">
+          <a class="btn" id="dl-audio" download>⬇ Âm thanh</a>
+          <a class="btn" id="dl-srt" download>⬇ Phụ đề SRT</a>
+          <a class="btn" id="dl-vtt" download>⬇ VTT</a>
+          <a class="btn" id="dl-zip" download>⬇ Trọn bộ (ZIP)</a>
+          <button class="btn accent" id="go-merge">🎬 Ghép vào video →</button>
+          <button class="btn accent" id="go-image">🖼️ Làm video từ ảnh →</button>
+        </div>
+      </div>
+      <audio id="player" controls></audio>
+      <div id="cues" class="cues"></div>
+    </div>
+  </section>
+
+  <!-- ============ GHÉP VÀO VIDEO ============ -->
+  <section id="tab-merge" class="panel">
+    <div class="grid">
+      <div class="card">
+        <h3>1. Chọn giọng nói</h3>
+        <select class="job-select" id="merge-job"></select>
+        <h3>2. Tải video lên</h3>
+        <label class="drop" id="merge-drop">
+          <input type="file" id="merge-video" accept="video/*">
+          <span>Kéo thả video vào đây hoặc bấm để chọn</span>
+        </label>
+        <h3>3. Nhạc nền (không bắt buộc)</h3>
+        <input type="file" id="merge-music" accept="audio/*">
+      </div>
+      <div class="card settings">
+        <h3>Âm thanh</h3>
+        <div class="slider"><label>Âm lượng giọng đọc <b id="mv-voice-val">100%</b></label>
+          <input id="mv-voice" type="range" min="0" max="200" step="5" value="100"></div>
+        <div class="slider"><label>Âm thanh gốc của video <b id="mv-orig-val">30%</b></label>
+          <input id="mv-orig" type="range" min="0" max="150" step="5" value="30"></div>
+        <div class="slider"><label>Nhạc nền <b id="mv-music-val">15%</b></label>
+          <input id="mv-music" type="range" min="0" max="100" step="5" value="15"></div>
+        <label class="check"><input id="mv-duck" type="checkbox" checked> Tự giảm nhạc/tiếng gốc khi có giọng đọc (ducking)</label>
+        <label>Giọng đọc bắt đầu sau (giây)
+          <input id="mv-delay" type="number" min="0" step="0.1" value="0"></label>
+        <label>Khi giọng đọc dài hơn video
+          <select id="mv-fit">
+            <option value="extend">Giữ khung hình cuối cho đến hết giọng đọc</option>
+            <option value="cut">Cắt theo độ dài video</option>
+          </select></label>
+        <h3>Phụ đề</h3>
+        <div class="substyle" data-prefix="mv"></div>
+        <button id="btn-merge" class="primary big">🎬 Ghép video</button>
+      </div>
+    </div>
+    <div class="card hidden" id="merge-result">
+      <video id="merge-player" controls></video>
+      <a class="btn" id="merge-dl" download>⬇ Tải video</a>
+    </div>
+  </section>
+
+  <!-- ============ VIDEO TỪ ẢNH ============ -->
+  <section id="tab-image" class="panel">
+    <div class="grid">
+      <div class="card">
+        <h3>1. Chọn giọng nói</h3>
+        <select class="job-select" id="img-job"></select>
+        <h3>2. Ảnh nền (không bắt buộc)</h3>
+        <label class="drop" id="img-drop">
+          <input type="file" id="img-file" accept="image/*">
+          <span>Kéo thả ảnh vào đây — bỏ trống sẽ dùng màu nền</span>
+        </label>
+        <h3>3. Nhạc nền (không bắt buộc)</h3>
+        <input type="file" id="img-music" accept="audio/*">
+      </div>
+      <div class="card settings">
+        <h3>Khung hình</h3>
+        <label>Tỉ lệ
+          <select id="img-aspect">
+            <option value="9:16">9:16 — TikTok, Shorts, Reels</option>
+            <option value="16:9">16:9 — YouTube</option>
+            <option value="1:1">1:1 — Facebook, Instagram</option>
+            <option value="4:5">4:5 — Instagram dọc</option>
+          </select></label>
+        <label>Màu nền <input id="img-bg" type="color" value="#111827"></label>
+        <label class="check"><input id="img-zoom" type="checkbox" checked> Hiệu ứng zoom chậm cho ảnh</label>
+        <div class="slider"><label>Nhạc nền <b id="img-music-val">12%</b></label>
+          <input id="img-music-vol" type="range" min="0" max="100" step="2" value="12"></div>
+        <h3>Phụ đề</h3>
+        <div class="substyle" data-prefix="img"></div>
+        <button id="btn-image" class="primary big">🖼️ Tạo video</button>
+      </div>
+    </div>
+    <div class="card hidden" id="image-result">
+      <video id="image-player" controls></video>
+      <a class="btn" id="image-dl" download>⬇ Tải video</a>
+    </div>
+  </section>
+
+  <!-- ============ TỪ ĐIỂN ============ -->
+  <section id="tab-dict" class="panel">
+    <div class="card">
+      <h3>Từ điển phát âm</h3>
+      <p class="muted">Dạy giọng đọc cách phát âm tên riêng, từ tiếng Anh, thương hiệu… Áp dụng cho mọi lần tạo giọng.
+        Phân biệt chữ hoa / thường, khớp nguyên từ.</p>
+      <table class="dict">
+        <thead><tr><th>Từ gốc (viết)</th><th>Đọc thành</th><th></th></tr></thead>
+        <tbody id="dict-body"></tbody>
+      </table>
+      <div class="row wrap">
+        <button id="btn-dict-add" class="ghost">＋ Thêm từ</button>
+        <button id="btn-dict-export" class="ghost">⬇ Xuất file</button>
+        <label class="ghost btn">⬆ Nhập file <input type="file" id="dict-import" accept=".json" hidden></label>
+        <button id="btn-dict-reset" class="ghost">↺ Khôi phục mẫu</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ LỊCH SỬ ============ -->
+  <section id="tab-history" class="panel">
+    <div class="card">
+      <div class="row"><h3>Các bản đã tạo</h3><span class="spacer"></span><button id="btn-refresh" class="ghost">↻ Làm mới</button></div>
+      <div id="history-list" class="history"></div>
+    </div>
+  </section>
+</main>
+
+<div id="busy" class="busy hidden"><div class="spinner"></div><p id="busy-text">Đang xử lý…</p></div>
+<div id="toast" class="toast hidden"></div>
+
+<template id="substyle-tpl">
+  <label>Kiểu phụ đề
+    <select name="mode">
+      <option value="burn">In chữ thẳng lên video</option>
+      <option value="soft">Phụ đề rời (bật/tắt được)</option>
+      <option value="none">Không phụ đề</option>
+    </select></label>
+  <div class="row">
+    <label>Vị trí
+      <select name="position">
+        <option value="bottom">Dưới</option>
+        <option value="middle">Giữa</option>
+        <option value="top">Trên</option>
+      </select></label>
+    <label>Cỡ chữ (px)
+      <input name="size" type="number" min="0" max="200" value="0" title="0 = tự động"></label>
+    <label>Màu chữ <input name="color" type="color" value="#ffffff"></label>
+  </div>
+  <label class="check"><input name="box" type="checkbox"> Nền tối sau chữ</label>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
