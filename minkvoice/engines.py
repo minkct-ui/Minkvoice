@@ -137,7 +137,7 @@ def _espeak_sync(text: str, voice: Voice) -> SynthResult:
         speed = max(80, min(450, int(160 * (1 + voice.rate / 100))))
         pitch = max(0, min(99, 50 + int(voice.pitch)))
         subprocess.run([exe, "-v", voice.voice, "-s", str(speed), "-p", str(pitch), "-w", out, text],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, creationflags=0x08000000 if os.name == "nt" else 0)
         with open(out, "rb") as f:
             return SynthResult(f.read(), [], needs_post=False)
 
@@ -148,21 +148,33 @@ def _demo_sync(text: str, voice: Voice) -> SynthResult:
     per_word = int(280 / (1 + voice.rate / 100))
     total_ms = max(300, len(words) * per_word + 200)
     freq = 330 if voice.voice == "beep-low" else 660
-    proc = subprocess.run(
-        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
-         f"sine=frequency={freq}:sample_rate=24000:duration={total_ms / 1000:.3f}",
-         "-af", "volume=0.25", "-f", "wav", "pipe:1"],
-        check=True, capture_output=True,
-    )
+    from .audio import run_ffmpeg
+
+    wav = run_ffmpeg(["-f", "lavfi", "-i", f"sine=frequency={freq}:sample_rate=24000:duration={total_ms / 1000:.3f}",
+                      "-af", "volume=0.25", "-f", "wav", "pipe:1"])
     timings = []
     t = 100
     for w in words:
         timings.append((t, t + per_word - 40, w))
         t += per_word
-    return SynthResult(proc.stdout, timings, needs_post=False)
+    return SynthResult(wav, timings, needs_post=False)
 
 
-async def synthesize(text: str, voice: Voice) -> SynthResult:
+async def synthesize(text: str, voice: Voice, attempts: int = 3) -> SynthResult:
+    """Tổng hợp giọng, tự thử lại khi mạng chập chờn (1.5s, 4s)."""
+    delay = 1.5
+    for i in range(attempts):
+        try:
+            return await _synthesize_once(text, voice)
+        except TTSError:
+            if i == attempts - 1 or voice.engine not in ("edge", "google"):
+                raise
+            await asyncio.sleep(delay)
+            delay *= 2.5
+    raise TTSError("Không tạo được giọng nói")  # pragma: no cover
+
+
+async def _synthesize_once(text: str, voice: Voice) -> SynthResult:
     if voice.engine == "edge":
         return await _edge(text, voice)
     if voice.engine == "google":

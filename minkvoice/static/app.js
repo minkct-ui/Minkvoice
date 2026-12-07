@@ -12,15 +12,44 @@ let currentJob = null;
 /* ---------------- tiện ích ---------------- */
 function toast(msg, ok = false) {
   const t = $('#toast');
-  t.textContent = msg;
+  t.innerHTML = `<img src="/static/mink/${ok ? 'mung' : 'loi'}.webp" alt=""><span></span>`;
+  $('span', t).textContent = msg;
   t.className = 'toast' + (ok ? ' ok' : '');
   clearTimeout(t._h);
   t._h = setTimeout(() => t.classList.add('hidden'), ok ? 3000 : 9000);
 }
-function busy(on, text = 'Đang xử lý…') {
+function busy(on, text = 'Đang xử lý…', pct = null, onCancel = null) {
   $('#busy').classList.toggle('hidden', !on);
   $('#busy-text').textContent = text;
+  $('#busy-bar').parentElement.classList.toggle('hidden', pct === null);
+  $('#busy-bar').style.width = `${Math.round((pct || 0) * 100)}%`;
+  $('#busy-pct').textContent = pct === null ? '' : `${Math.round(pct * 100)}%`;
+  const c = $('#busy-cancel');
+  c.classList.toggle('hidden', !onCancel);
+  c.disabled = false;
+  c.onclick = onCancel ? () => { c.disabled = true; onCancel(); } : null;
 }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* Chạy tác vụ nền: hiện tiến độ %, cho phép huỷ */
+async function runTask(url, opts, label) {
+  busy(true, label, 0);
+  try {
+    const { task_id } = await api(url, opts);
+    const cancel = () => fetch(`/api/tasks/${task_id}/cancel`, { method: 'POST' });
+    for (;;) {
+      await sleep(400);
+      const t = await api(`/api/tasks/${task_id}`);
+      busy(true, t.message || label, t.progress, t.status === 'running' ? cancel : null);
+      if (t.status === 'done') return t.result;
+      if (t.status === 'error') throw new Error(t.error);
+      if (t.status === 'cancelled') throw new Error('Đã huỷ.');
+    }
+  } finally { busy(false); }
+}
+const openFolder = body => api('/api/open-folder', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+}).catch(e => toast(e.message));
 async function api(url, opts = {}) {
   const res = await fetch(url, opts);
   let data = null;
@@ -269,14 +298,14 @@ $('#btn-sample').onclick = async () => {
 $('#btn-generate').onclick = async () => {
   const text = $('#text').value;
   if (!text.trim()) { toast('Hãy nhập văn bản trước.'); return; }
-  busy(true, 'Đang tạo giọng nói… (văn bản dài có thể mất vài chục giây)');
   try {
-    const meta = await api('/api/tts', {
+    const meta = await runTask('/api/tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildRequest(text)),
-    });
+    }, 'Đang tạo giọng nói…');
     showResult(meta);
     toast('Đã tạo xong giọng nói!', true);
-  } catch (e) { toast(e.message); } finally { busy(false); }
+    mink('mung', `Xong rồi! ${fmtDur(meta.duration_ms)} giọng đọc và ${meta.cues.length} câu phụ đề. Bấm vào từng câu để nghe lại nhé.`);
+  } catch (e) { toast(e.message); }
 };
 
 function showResult(meta) {
@@ -292,28 +321,47 @@ function showResult(meta) {
   $('#dl-zip').href = fileUrl(meta.id, f.zip, 1);
   const box = $('#cues');
   box.innerHTML = '';
+  activeCue = -1;
+  const frag = document.createDocumentFragment();
   meta.cues.forEach(c => {
     const d = document.createElement('div');
     d.className = 'cue';
     d.innerHTML = `<time>${fmtTime(c.start)}</time><div>${c.speaker && meta.speakers.length ? `<span class="spk">${escapeHtml(c.speaker)}</span>` : ''}${escapeHtml(c.text)}</div>`;
     d.onclick = () => { $('#player').currentTime = c.start / 1000; $('#player').play(); };
-    box.appendChild(d);
+    frag.appendChild(d);
   });
+  box.appendChild(frag);
   $('#result').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+let activeCue = -1;
 $('#player').addEventListener('timeupdate', () => {
   if (!currentJob) return;
-  const t = $('#player').currentTime * 1000;
-  const items = $$('.cue', $('#cues'));
-  currentJob.cues.forEach((c, i) => {
-    const on = t >= c.start && t < c.end;
-    if (on && !items[i].classList.contains('active')) items[i].scrollIntoView({ block: 'nearest' });
-    items[i].classList.toggle('active', on);
-  });
+  const t = $('#player').currentTime * 1000, cues = currentJob.cues;
+  let lo = 0, hi = cues.length - 1, idx = -1;  // tìm nhị phân: mượt cả khi có hàng nghìn câu
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid].start <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (idx >= 0 && t >= cues[idx].end) idx = -1;
+  if (idx === activeCue) return;
+  const box = $('#cues');
+  if (activeCue >= 0 && box.children[activeCue]) box.children[activeCue].classList.remove('active');
+  if (idx >= 0 && box.children[idx]) {
+    box.children[idx].classList.add('active');
+    box.children[idx].scrollIntoView({ block: 'nearest' });
+  }
+  activeCue = idx;
 });
 const escapeHtml = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 $('#go-merge').onclick = () => { showTab('merge'); };
+$('#open-job').onclick = () => currentJob && openFolder({ job_id: currentJob.id });
+$('#btn-folder').onclick = () => openFolder({});
+$('#btn-exit').onclick = async () => {
+  if (!confirm('Thoát MinkVoice?')) return;
+  try { await fetch('/api/shutdown', { method: 'POST' }); } catch { /* đã tắt */ }
+  document.body.innerHTML = '<p style="text-align:center;margin-top:20vh">MinkVoice đã tắt. Bạn có thể đóng cửa sổ này.</p>';
+};
 $('#go-image').onclick = () => { showTab('image'); };
 
 /* ---------------- lịch sử + chọn giọng cho video ---------------- */
@@ -330,7 +378,8 @@ async function loadJobs() {
     else if (prev && jobs.some(j => j.id === prev)) sel.value = prev;
   });
   const list = $('#history-list');
-  list.innerHTML = jobs.length ? '' : '<p class="muted">Chưa có bản ghi nào.</p>';
+  list.innerHTML = jobs.length ? '' : `<div class="empty"><img class="mink-img" src="/static/mink/ngu.webp" alt="">
+    <span class="muted">Chưa có bản ghi nào… Mink ngủ một chút đây. Tạo giọng nói đầu tiên ở tab “Tạo giọng nói” nhé!</span></div>`;
   jobs.forEach(j => {
     const el = document.createElement('div');
     el.className = 'hist';
@@ -339,6 +388,7 @@ async function loadJobs() {
         <div class="muted small">${j.created} · ${fmtDur(j.duration_ms)} · ${j.chars.toLocaleString('vi')} ký tự</div></div>
       <div class="actions">
         <button class="small" data-a="open">✎ Mở lại</button>
+        <button class="small" data-a="folder" title="Mở thư mục">📂</button>
         <a class="btn small" href="${fileUrl(j.id, j.files.audio, 1)}">⬇ Âm thanh</a>
         <a class="btn small" href="${fileUrl(j.id, j.files.srt, 1)}">⬇ SRT</a>
         <a class="btn small" href="${fileUrl(j.id, j.files.zip, 1)}">⬇ ZIP</a>
@@ -353,6 +403,7 @@ async function loadJobs() {
       showTab('tts');
       showResult(meta);
     };
+    $('[data-a=folder]', el).onclick = () => openFolder({ job_id: j.id });
     $('[data-a=del]', el).onclick = async () => {
       if (!confirm('Xoá bản ghi này?')) return;
       await api('/api/jobs/' + j.id, { method: 'DELETE' });
@@ -425,16 +476,17 @@ $('#btn-merge').onclick = async () => {
   fd.append('duck', $('#mv-duck').checked);
   fd.append('voice_delay', $('#mv-delay').value || 0);
   fd.append('fit', $('#mv-fit').value);
+  fd.append('max_height', $('#mv-height').value);
   subFields('mv', fd);
-  busy(true, 'Đang ghép video… (video dài sẽ mất vài phút)');
   try {
-    const r = await api('/api/video/merge', { method: 'POST', body: fd });
+    const r = await runTask('/api/video/merge', { method: 'POST', body: fd }, 'Đang tải video lên…');
     $('#merge-result').classList.remove('hidden');
     $('#merge-player').src = r.url;
     $('#merge-dl').href = r.url + '?download=1';
+    $('#merge-open').onclick = () => openFolder({ video_id: r.video_id });
     $('#merge-result').scrollIntoView({ behavior: 'smooth' });
     toast('Ghép video xong!', true);
-  } catch (e) { toast(e.message); } finally { busy(false); }
+  } catch (e) { toast(e.message); }
 };
 
 /* ---------------- video từ ảnh ---------------- */
@@ -452,15 +504,15 @@ $('#btn-image').onclick = async () => {
   fd.append('zoom', $('#img-zoom').checked);
   fd.append('music_volume', $('#img-music-vol').value / 100);
   subFields('img', fd);
-  busy(true, 'Đang dựng video…');
   try {
-    const r = await api('/api/video/from-image', { method: 'POST', body: fd });
+    const r = await runTask('/api/video/from-image', { method: 'POST', body: fd }, 'Đang dựng video…');
     $('#image-result').classList.remove('hidden');
     $('#image-player').src = r.url;
     $('#image-dl').href = r.url + '?download=1';
+    $('#image-open').onclick = () => openFolder({ video_id: r.video_id });
     $('#image-result').scrollIntoView({ behavior: 'smooth' });
     toast('Tạo video xong!', true);
-  } catch (e) { toast(e.message); } finally { busy(false); }
+  } catch (e) { toast(e.message); }
 };
 
 /* ---------------- từ điển phát âm ---------------- */
@@ -513,7 +565,102 @@ $('#dict-import').onchange = async e => {
   } catch { toast('File từ điển không hợp lệ.'); }
 };
 
+/* ---------------- linh vật Mink ---------------- */
+const TIPS = [
+  'Mẹo: dòng trống giữa hai đoạn tạo một nhịp nghỉ. Muốn dừng lâu hơn thì chèn [ngắt 1s].',
+  'Mẹo: bấm “Xem văn bản sẽ đọc” để kiểm tra cách đọc số, ngày tháng và tiền.',
+  'Mẹo: có từ đọc sai? Thêm vào tab Từ điển phát âm rồi tạo lại, các câu cũ được lấy từ bộ nhớ nên rất nhanh.',
+  'Mẹo: bật “Hội thoại nhiều giọng” rồi viết Nam: … / Nữ: … để mỗi người một giọng.',
+  'Mẹo: video TikTok nên chọn phụ đề “Ngắn — 50 ký tự” trong mục Nâng cao.',
+  'Mẹo: máy yếu thì bật “Chế độ nhẹ” trong tab Giao diện.',
+];
+function mink(pose, text) {
+  $('#tip-img').src = `/static/mink/${pose}.webp`;
+  $('#tip-text').textContent = text;
+}
+const randomTip = () => mink('nghi', TIPS[Math.floor(Math.random() * TIPS.length)]);
+
+/* ---------------- giao diện (theme) ---------------- */
+const THEMES = [
+  ['auto', 'Tự động', 'Theo sáng/tối của Windows'],
+  ['dem', 'Đêm', 'Tối, dịu mắt (mặc định)'],
+  ['vietnam', 'Việt Nam', 'Giấy dó, đỏ cờ, vàng sao'],
+  ['sen', 'Sen & Lúa', 'Xanh ngọc, hồng sen'],
+  ['kawaii', 'Kawaii tím', 'Pastel, bo tròn dễ thương'],
+  ['demsao', 'Đêm sao', 'Trời sao, hồng & xanh pastel'],
+  ['anime', 'Hoàng hôn Anime', 'Tím chiều, hồng anh đào'],
+  ['neon', 'Neon Cyber', 'Đen, lưới phát sáng'],
+  ['neu', 'Neumorphism Be', 'Khối nổi mềm, xanh rêu'],
+  ['hoanghon', 'Hoàng hôn núi', 'Mận chín, cam ấm'],
+  ['glass', 'Kính trong', 'Glassmorphism xanh băng'],
+  ['pastel', 'Pastel mơ màng', 'Màu nước, ánh nắng'],
+];
+let appear = Object.assign({}, window.MV_APPEAR_DEFAULT, store.get('appearance', {}));
+function saveAppear() { store.set('appearance', appear); window.applyAppearance(appear); syncAppearUI(); }
+function renderThemes() {
+  $('#theme-grid').innerHTML = THEMES.map(([id, name, desc]) => {
+    const t = id === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dem' : 'glass') : id;
+    return `<button class="theme-card" data-id="${id}" data-theme="${t}">
+      <div class="tc-bg"><div class="tc-top"><i></i><i></i><i></i></div>
+        <div class="tc-panel"><div class="tc-line"></div><div class="tc-line s"></div><div class="tc-btn"></div></div></div>
+      <span class="tc-name">${name}<small>${desc}</small></span></button>`;
+  }).join('');
+  $$('.theme-card').forEach(c => c.onclick = () => { appear.theme = c.dataset.id; saveAppear(); });
+}
+function syncAppearUI() {
+  $$('.theme-card').forEach(c => c.classList.toggle('selected', c.dataset.id === appear.theme));
+  const r = appear.radius;
+  $('#ap-radius').value = r === null ? parseInt(getComputedStyle(document.documentElement).getPropertyValue('--radius')) || 14 : r;
+  $('#ap-radius-val').textContent = r === null ? 'Theo chủ đề' : `${r}px`;
+  $('#ap-fs').value = appear.fs;
+  $('#ap-font').value = appear.font;
+  $('#wall-dim').value = appear.dim;
+  $('#wall-dim-val').textContent = `${appear.dim}%`;
+  $('#wall-blur').checked = appear.blur;
+  $('#ap-lite').checked = appear.lite;
+  $('#ap-mink').checked = appear.mink;
+  const wall = store.get('wall', null);
+  const pv = $('#wall-preview');
+  pv.style.backgroundImage = wall ? `url("${wall}")` : '';
+  pv.textContent = wall ? '' : 'Chưa có ảnh nền';
+}
+$('#ap-radius').oninput = e => { appear.radius = +e.target.value; saveAppear(); };
+$('#ap-fs').onchange = e => { appear.fs = +e.target.value; saveAppear(); };
+$('#ap-font').onchange = e => { appear.font = e.target.value; saveAppear(); };
+$('#wall-dim').oninput = e => { appear.dim = +e.target.value; saveAppear(); };
+$('#wall-blur').onchange = e => { appear.blur = e.target.checked; saveAppear(); };
+$('#ap-lite').onchange = e => { appear.lite = e.target.checked; saveAppear(); };
+$('#ap-mink').onchange = e => { appear.mink = e.target.checked; saveAppear(); };
+$('#ap-reset').onclick = () => { appear = Object.assign({}, window.MV_APPEAR_DEFAULT); saveAppear(); };
+$('#wall-remove').onclick = () => { localStorage.removeItem('mv.wall'); saveAppear(); };
+$('#wall-file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    // Thu nhỏ ảnh còn tối đa 1920px, nén JPEG -> nhẹ, nền vẽ nhanh
+    const img = await createImageBitmap(f);
+    const k = Math.min(1, 1920 / Math.max(img.width, img.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(img.width * k);
+    cv.height = Math.round(img.height * k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    store.set('wall', cv.toDataURL('image/jpeg', 0.82));
+    saveAppear();
+    toast('Đã đặt ảnh nền!', true);
+  } catch { toast('Không đọc được ảnh này, hãy thử ảnh JPG/PNG khác.'); }
+  e.target.value = '';
+};
+
 /* ---------------- khởi động ---------------- */
+renderThemes();
+syncAppearUI();
+const ping = () => fetch('/api/ping', { method: 'POST' }).catch(() => {});
+ping();
+setInterval(ping, 20000);  // nhịp tim: app tự tắt khi bạn đóng hết cửa sổ
+api('/api/info').then(i => {
+  $('#foot').innerHTML = `MinkVoice ${i.version} · Dữ liệu lưu tại <a href="#" id="foot-folder">${escapeHtml(i.data_dir)}</a>`;
+  $('#foot-folder').onclick = e => { e.preventDefault(); openFolder({}); };
+}).catch(() => {});
 loadSettings();
 renderDict();
 loadVoices().catch(e => toast('Không tải được danh sách giọng: ' + e.message));

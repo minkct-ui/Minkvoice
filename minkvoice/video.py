@@ -6,7 +6,10 @@ import os
 import re
 from dataclasses import dataclass
 
-from .audio import probe, run_ffmpeg
+import threading
+from typing import Callable
+
+from .audio import probe, run_ffmpeg, run_video
 from .subtitles import Cue, to_srt, wrap_lines
 
 
@@ -101,7 +104,10 @@ def merge_into_video(
     music_volume: float = 0.15,
     voice_delay: float = 0.0,
     fit: str = "extend",  # extend | cut
+    max_height: int = 0,  # 0 = giữ nguyên độ phân giải; 1080 / 720 để xuất nhanh, nhẹ máy
     style: SubStyle | None = None,
+    progress: Callable[[float], None] | None = None,
+    cancel: threading.Event | None = None,
 ) -> dict:
     """Mọi file nằm trong work_dir (dùng tên tương đối để ffmpeg không vướng đường dẫn Windows)."""
     style = style or SubStyle()
@@ -153,20 +159,29 @@ def merge_into_video(
         fc.append("[voice]anull[aout]")
 
     vf: list[str] = []
+    if max_height and vinfo["height"] > max_height:
+        vf.append(f"scale=-2:{max_height}")
+        ratio = max_height / vinfo["height"]
+        vinfo["width"], vinfo["height"] = int(vinfo["width"] * ratio) // 2 * 2, max_height
+        if style.mode == "burn" and cues:  # phụ đề theo kích thước mới
+            write_ass(cues, os.path.join(work_dir, "subs.ass"), delay_ms, vinfo["width"], vinfo["height"], style)
     if fit != "cut" and total > vinfo["duration"] + 0.05:
         vf.append(f"tpad=stop_mode=clone:stop_duration={total - vinfo['duration'] + 0.5:.3f}")
     if style.mode == "burn" and cues:
         vf.append("ass=subs.ass")
+    tail = []
+    if sub_idx is not None:
+        tail += ["-map", f"{sub_idx}:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=vie"]
+    tail += ["-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart", out_name]
+    kw = {"total_s": total, "progress": progress, "cancel": cancel}
     if vf:
         fc.append(f"[0:v]{','.join(vf)}[vout]")
-        args += ["-filter_complex", ";".join(fc), "-map", "[vout]", "-map", "[aout]",
-                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+        head = args + ["-filter_complex", ";".join(fc), "-map", "[vout]", "-map", "[aout]"]
+        run_video(head, tail, cwd=work_dir, **kw)
     else:
-        args += ["-filter_complex", ";".join(fc), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy"]
-    if sub_idx is not None:
-        args += ["-map", f"{sub_idx}:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=vie"]
-    args += ["-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart", out_name]
-    run_ffmpeg(args, cwd=work_dir)
+        # Không cần vẽ lại hình -> giữ nguyên hình gốc (cực nhanh, không tốn CPU)
+        head = args + ["-filter_complex", ";".join(fc), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy"]
+        run_ffmpeg(head + tail, cwd=work_dir, low_priority=True, **kw)
     return {"file": out_name, "duration": total}
 
 
@@ -186,6 +201,8 @@ def video_from_image(
     music_name: str | None = None,
     music_volume: float = 0.12,
     style: SubStyle | None = None,
+    progress: Callable[[float], None] | None = None,
+    cancel: threading.Event | None = None,
 ) -> dict:
     """Tạo video từ ảnh nền (hoặc màu nền) + giọng nói + phụ đề. Hợp cho TikTok / Shorts / Reels."""
     style = style or SubStyle()
@@ -203,7 +220,7 @@ def video_from_image(
             f"boxblur=20:2,eq=brightness=-0.08[bgb];[fg]scale={w}:{h}:force_original_aspect_ratio=decrease[fgs];"
             f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=rgb24",
             "-frames:v", "1", "still.png",
-        ], cwd=work_dir)
+        ], cwd=work_dir, low_priority=True)
         args = ["-loop", "1", "-framerate", str(fps), "-i", "still.png"]
     else:
         args = ["-f", "lavfi", "-i", f"color=c={color.replace('#', '0x')}:s={w}x{h}:r={fps}"]
@@ -230,8 +247,7 @@ def video_from_image(
         fc.append("[musd][voice]amix=inputs=2:duration=longest:normalize=0[aout]")
     else:
         fc.append(f"[1:a]{fmt}[aout]")
-    args += ["-filter_complex", ";".join(fc), "-map", "[vout]", "-map", "[aout]",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-tune", "stillimage", "-r", str(fps),
-             "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart", out_name]
-    run_ffmpeg(args, cwd=work_dir)
+    head = args + ["-filter_complex", ";".join(fc), "-map", "[vout]", "-map", "[aout]"]
+    tail = ["-r", str(fps), "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart", out_name]
+    run_video(head, tail, cwd=work_dir, still=True, total_s=total, progress=progress, cancel=cancel)
     return {"file": out_name, "duration": total}

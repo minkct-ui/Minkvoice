@@ -1,34 +1,49 @@
-"""Quy trình chính: văn bản -> giọng nói + phụ đề."""
+"""Quy trình chính: văn bản -> giọng nói + phụ đề.
+
+Tối ưu:
+- Văn bản dài được chia thành nhiều khúc (~1000 ký tự) đọc song song -> nhanh hơn, lỗi mạng chỉ phải đọc lại 1 khúc.
+- Cache lưu âm thanh nén (MP3 gốc) -> sửa vài câu rồi tạo lại gần như tức thì, tốn ít ổ đĩa.
+- Âm thanh được ghi thẳng ra file WAV tạm, không giữ cả bài trong RAM (bài 1 giờ vẫn nhẹ).
+"""
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
+import threading
 import time
 import uuid
+import wave
 import zipfile
 from dataclasses import asdict, dataclass, field
+from typing import Callable
 
 from . import audio
 from .engines import synthesize
 from .normalize import apply_custom_dict, normalize
+from .paths import CACHE_DIR, JOBS_DIR
 from .script import Segment, Voice, parse_script, split_sentences
 from .subtitles import Cue, align_units, chunk_sentence, speech_bounds, to_srt, to_vtt
 
-DATA_DIR = os.path.abspath(os.environ.get("MINKVOICE_DATA", os.path.join(os.getcwd(), "data")))
-JOBS_DIR = os.path.join(DATA_DIR, "jobs")
-CACHE_DIR = os.path.join(DATA_DIR, "cache")
+log = logging.getLogger("minkvoice")
+
+MAX_BATCH_CHARS = 1000  # số ký tự tối đa cho một lần gọi máy chủ giọng đọc
+PARALLEL = 4  # số khúc đọc cùng lúc
+CACHE_LIMIT_MB = 400
+
+Progress = Callable[[float, str], None]
 
 
 @dataclass
 class TTSRequest:
     text: str
     voice: Voice = field(default_factory=Voice)
-    speakers: list[dict] = field(default_factory=list)  # [{"name": "Nam", "engine":..., "voice":..., "rate":..., "pitch":...}]
+    speakers: list[dict] = field(default_factory=list)  # [{"name": "Nam", "engine":..., "voice":..., "rate":...}]
     normalize: bool = True
     custom_dict: list[dict] = field(default_factory=list)
     paragraph_pause_ms: int = 350
@@ -48,11 +63,6 @@ class Unit:
     spoken: str
 
 
-def _ensure_dirs() -> None:
-    os.makedirs(JOBS_DIR, exist_ok=True)
-    os.makedirs(CACHE_DIR, exist_ok=True)
-
-
 def prepare_units(text: str, req: TTSRequest) -> list[Unit]:
     units: list[Unit] = []
     for sentence in split_sentences(text):
@@ -68,32 +78,96 @@ def prepare_units(text: str, req: TTSRequest) -> list[Unit]:
     return units
 
 
+def batch_units(units: list[Unit], limit: int = MAX_BATCH_CHARS) -> list[list[Unit]]:
+    """Gom các câu thành khúc <= limit ký tự (cắt ở ranh giới câu)."""
+    batches: list[list[Unit]] = []
+    cur: list[Unit] = []
+    size = 0
+    for u in units:
+        if cur and size + len(u.spoken) + 1 > limit:
+            batches.append(cur)
+            cur, size = [], 0
+        cur.append(u)
+        size += len(u.spoken) + 1
+    if cur:
+        batches.append(cur)
+    return batches
+
+
+# ---------------------------------------------------------------------------
+# Cache
+# ---------------------------------------------------------------------------
 def _cache_key(text: str, v: Voice) -> str:
     raw = json.dumps([v.engine, v.voice, v.rate, v.pitch, v.volume, text], ensure_ascii=False)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
-async def _synth_segment(text: str, voice: Voice, sem: asyncio.Semaphore) -> tuple[bytes, list]:
+def _cache_paths(key: str) -> tuple[str, str]:
+    return os.path.join(CACHE_DIR, key + ".bin"), os.path.join(CACHE_DIR, key + ".json")
+
+
+async def _ensure_cached(text: str, voice: Voice, sem: asyncio.Semaphore, cancel: threading.Event) -> str:
     key = _cache_key(text, voice)
-    pcm_path = os.path.join(CACHE_DIR, key + ".pcm")
-    words_path = os.path.join(CACHE_DIR, key + ".json")
-    if os.path.exists(pcm_path) and os.path.exists(words_path):
-        with open(pcm_path, "rb") as f, open(words_path, encoding="utf-8") as g:
-            return f.read(), json.load(g)
+    bin_path, meta_path = _cache_paths(key)
+    if os.path.exists(bin_path) and os.path.exists(meta_path):
+        os.utime(bin_path)
+        return key
     async with sem:
+        if cancel.is_set():
+            raise audio.Cancelled()
         result = await synthesize(text, voice)
-    filters = audio.tempo_filters(voice.rate, voice.pitch) if result.needs_post else None
-    if result.needs_post and voice.volume:
-        filters = (filters or []) + [f"volume={1 + voice.volume / 100:.3f}"]
-    pcm = await asyncio.to_thread(audio.decode_to_pcm, result.audio, filters)
-    words = result.words
-    with open(pcm_path, "wb") as f:
-        f.write(pcm)
-    with open(words_path, "w", encoding="utf-8") as g:
-        json.dump(words, g, ensure_ascii=False)
-    return pcm, words
+    tmp = bin_path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(result.audio)
+    with open(meta_path, "w", encoding="utf-8") as g:
+        json.dump({"words": result.words, "needs_post": result.needs_post}, g, ensure_ascii=False)
+    os.replace(tmp, bin_path)  # ghi nguyên tử: không bao giờ để file cache dở dang
+    return key
 
 
+def _load_cached(key: str, voice: Voice) -> tuple[bytes, list]:
+    bin_path, meta_path = _cache_paths(key)
+    with open(meta_path, encoding="utf-8") as g:
+        meta = json.load(g)
+    with open(bin_path, "rb") as f:
+        data = f.read()
+    filters = None
+    if meta.get("needs_post"):
+        filters = audio.tempo_filters(voice.rate, voice.pitch)
+        if voice.volume:
+            filters.append(f"volume={1 + voice.volume / 100:.3f}")
+    words = [] if meta.get("needs_post") and filters else meta.get("words", [])
+    return audio.decode_to_pcm(data, filters), words
+
+
+def prune_cache(limit_mb: int = CACHE_LIMIT_MB) -> None:
+    """Giữ cache dưới giới hạn: xoá file ít dùng nhất."""
+    try:
+        files = []
+        total = 0
+        for n in os.listdir(CACHE_DIR):
+            if n.endswith(".bin"):
+                p = os.path.join(CACHE_DIR, n)
+                st = os.stat(p)
+                files.append((st.st_mtime, st.st_size, p))
+                total += st.st_size
+        limit = limit_mb * 1024 * 1024
+        if total <= limit:
+            return
+        for _mtime, size, p in sorted(files):
+            for path in (p, p[:-4] + ".json"):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+            total -= size
+            if total <= limit * 0.75:
+                break
+    except OSError as exc:  # pragma: no cover
+        log.warning("Không dọn được cache: %s", exc)
+
+
+# ---------------------------------------------------------------------------
 def _speakers_map(req: TTSRequest) -> tuple[dict[str, Voice], dict[str, str]]:
     voices: dict[str, Voice] = {}
     display: dict[str, str] = {}
@@ -117,8 +191,17 @@ def _safe_name(s: str) -> str:
     return s[:40] or "doan"
 
 
-async def generate(req: TTSRequest, progress=None) -> dict:
-    _ensure_dirs()
+def _wav_writer(path: str) -> wave.Wave_write:
+    w = wave.open(path, "wb")
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(audio.SAMPLE_RATE)
+    return w
+
+
+async def generate(req: TTSRequest, progress: Progress | None = None, cancel: threading.Event | None = None) -> dict:
+    cancel = cancel or threading.Event()
+    report = progress or (lambda f, m: None)
     if not req.text.strip():
         raise ValueError("Văn bản trống.")
     speakers, display = _speakers_map(req)
@@ -126,30 +209,42 @@ async def generate(req: TTSRequest, progress=None) -> dict:
     if not any(s.kind == "speech" for s in segments):
         raise ValueError("Không có nội dung để đọc.")
 
-    # Chuẩn bị văn bản đọc
-    prepared: list[tuple[Segment, list[Unit]]] = []
+    # 1. Chuẩn bị văn bản đọc, chia khúc
+    plan: list[tuple[Segment, list[list[Unit]]]] = []
     for seg in segments:
-        units = prepare_units(seg.text, req) if seg.kind == "speech" else []
-        if seg.kind == "speech" and not units:
+        if seg.kind == "pause":
+            plan.append((seg, []))
             continue
-        prepared.append((seg, units))
+        units = prepare_units(seg.text, req)
+        if units:
+            plan.append((seg, batch_units(units, MAX_BATCH_CHARS)))
 
-    sem = asyncio.Semaphore(4)
+    # 2. Đọc song song (bỏ qua khúc đã có trong cache)
+    jobs = [(seg.voice, " ".join(u.spoken for u in b)) for seg, batches in plan for b in batches]
+    total = len(jobs)
     done = 0
-    total = sum(1 for s, _ in prepared if s.kind == "speech")
+    sem = asyncio.Semaphore(PARALLEL)
+    report(0.02, f"Đang đọc 0/{total} khúc…")
 
-    async def run(seg: Segment, units: list[Unit]):
+    async def one(voice: Voice, text: str) -> str:
         nonlocal done
-        result = await _synth_segment(" ".join(u.spoken for u in units), seg.voice, sem)
+        key = await _ensure_cached(text, voice, sem, cancel)
         done += 1
-        if progress:
-            progress(done, total)
-        return result
+        report(0.02 + 0.8 * done / total, f"Đang đọc {done}/{total} khúc…")
+        return key
 
-    tasks = [run(seg, units) if seg.kind == "speech" else None for seg, units in prepared]
-    results = await asyncio.gather(*[t for t in tasks if t is not None])
-    it = iter(results)
+    tasks = [asyncio.ensure_future(one(v, t)) for v, t in jobs]
+    try:
+        keys = await asyncio.gather(*tasks)
+    except BaseException:
+        for t in tasks:
+            t.cancel()
+        raise
+    if cancel.is_set():
+        raise audio.Cancelled()
 
+    # 3. Ghép thành 1 file (ghi thẳng ra đĩa)
+    report(0.84, "Đang ghép âm thanh và tạo phụ đề…")
     job_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
     if req.preview:
         for old in os.listdir(JOBS_DIR):
@@ -158,63 +253,98 @@ async def generate(req: TTSRequest, progress=None) -> dict:
         job_id = "preview-" + job_id
     job_dir = os.path.join(JOBS_DIR, job_id)
     os.makedirs(job_dir, exist_ok=True)
+    try:
+        meta = await asyncio.to_thread(_assemble, req, plan, keys, display, job_id, job_dir, report, cancel)
+    except BaseException:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
+    prune_cache()
+    report(1.0, "Xong")
+    return meta
 
-    timeline = bytearray()
-    cues: list[Cue] = []
-    pieces: list[dict] = []
-    for seg, units in prepared:
-        if seg.kind == "pause":
-            timeline += audio.silence(seg.pause_ms)
-            continue
-        pcm, words = next(it)
-        offset = audio.pcm_ms(timeline)
-        dur = audio.pcm_ms(pcm)
-        lead, tail = speech_bounds(pcm)
-        timings = align_units([u.spoken for u in units], [tuple(w) for w in words], dur, lead, tail)
-        speaker = display.get(seg.speaker, seg.speaker)
-        for u, (s, e) in zip(units, timings):
-            cues.append(Cue(offset + s, offset + e, u.original, speaker))
-        pieces.append({"pcm": pcm, "speaker": speaker, "text": seg.text, "start": offset, "duration": dur})
-        timeline += pcm
 
+def _assemble(req, plan, keys, display, job_id, job_dir, report, cancel) -> dict:
     ext = req.fmt if req.fmt in ("mp3", "wav", "m4a") else "mp3"
+    tmp_wav = os.path.join(job_dir, "_tam.wav")
+    cues: list[Cue] = []
+    spoken_paras: list[str] = []
+    seg_files: list[tuple[str, str]] = []
+    key_iter = iter(keys)
+    pos_ms = 0
+    seg_dir = os.path.join(job_dir, "tung-doan")
+    if req.split_files:
+        os.makedirs(seg_dir, exist_ok=True)
+
+    with _wav_writer(tmp_wav) as out:
+        for seg, batches in plan:
+            if cancel.is_set():
+                raise audio.Cancelled()
+            if seg.kind == "pause":
+                out.writeframes(audio.silence(seg.pause_ms))
+                pos_ms += seg.pause_ms
+                continue
+            speaker = display.get(seg.speaker, seg.speaker)
+            seg_writer = None
+            if req.split_files:
+                label = _safe_name(speaker or seg.text[:30])
+                seg_wav = os.path.join(seg_dir, f"{len(seg_files) + 1:03d}_{label}.wav")
+                seg_files.append((seg_wav, seg_wav[:-4] + "." + ext))
+                seg_writer = _wav_writer(seg_wav)
+            for units in batches:
+                pcm, words = _load_cached(next(key_iter), seg.voice)
+                dur = audio.pcm_ms(pcm)
+                lead, tail = speech_bounds(pcm)
+                timings = align_units([u.spoken for u in units], [tuple(w) for w in words], dur, lead, tail)
+                for u, (s, e) in zip(units, timings):
+                    cues.append(Cue(pos_ms + s, pos_ms + e, u.original, speaker))
+                out.writeframes(pcm)
+                if seg_writer:
+                    seg_writer.writeframes(pcm)
+                pos_ms += dur
+                spoken_paras.append(" ".join(u.spoken for u in units))
+            if seg_writer:
+                seg_writer.close()
+
+    report(0.9, "Đang xuất file âm thanh…")
     audio_name = f"giong-noi.{ext}"
-    await asyncio.to_thread(audio.export, bytes(timeline), os.path.join(job_dir, audio_name), ext, req.loudnorm)
+    audio.export_file(tmp_wav, os.path.join(job_dir, audio_name), ext, req.loudnorm)
+    os.remove(tmp_wav)
+    for i, (wav_path, final) in enumerate(seg_files):
+        if cancel.is_set():
+            raise audio.Cancelled()
+        report(0.93 + 0.05 * i / max(1, len(seg_files)), "Đang xuất từng đoạn…")
+        if final != wav_path:
+            audio.export_file(wav_path, final, ext, req.loudnorm)
+            os.remove(wav_path)
+
     with open(os.path.join(job_dir, "phu-de.srt"), "w", encoding="utf-8") as f:
         f.write(to_srt(cues, req.sub_line_chars, req.show_speaker))
     with open(os.path.join(job_dir, "phu-de.vtt"), "w", encoding="utf-8") as f:
         f.write(to_vtt(cues, req.sub_line_chars, req.show_speaker))
     with open(os.path.join(job_dir, "van-ban-doc.txt"), "w", encoding="utf-8") as f:
-        f.write("\n\n".join(" ".join(u.spoken for u in units) for seg, units in prepared if units))
+        f.write("\n\n".join(spoken_paras))
 
     files = {"audio": audio_name, "srt": "phu-de.srt", "vtt": "phu-de.vtt", "spoken": "van-ban-doc.txt"}
+    if not req.preview:
+        zip_name = "tron-bo.zip"
+        # âm thanh đã nén sẵn -> chỉ "đóng gói" (STORED), nhanh và không tốn CPU
+        with zipfile.ZipFile(os.path.join(job_dir, zip_name), "w") as z:
+            for root, _dirs, names in os.walk(job_dir):
+                for n in names:
+                    if n == zip_name:
+                        continue
+                    full = os.path.join(root, n)
+                    method = zipfile.ZIP_DEFLATED if n.endswith((".srt", ".vtt", ".txt")) else zipfile.ZIP_STORED
+                    z.write(full, os.path.relpath(full, job_dir), compress_type=method)
+        files["zip"] = zip_name
 
-    if req.split_files:
-        seg_dir = os.path.join(job_dir, "tung-doan")
-        os.makedirs(seg_dir, exist_ok=True)
-        for i, p in enumerate(pieces, 1):
-            label = _safe_name(p["speaker"] or p["text"][:30])
-            await asyncio.to_thread(
-                audio.export, p["pcm"], os.path.join(seg_dir, f"{i:03d}_{label}.{ext}"), ext, req.loudnorm
-            )
-    zip_name = "tron-bo.zip"
-    with zipfile.ZipFile(os.path.join(job_dir, zip_name), "w", zipfile.ZIP_DEFLATED) as z:
-        for root, _dirs, names in os.walk(job_dir):
-            for n in names:
-                if n == zip_name:
-                    continue
-                full = os.path.join(root, n)
-                z.write(full, os.path.relpath(full, job_dir))
-    files["zip"] = zip_name
-
-    duration = audio.pcm_ms(bytes(timeline))
     first_line = next((ln.strip() for ln in req.text.splitlines() if ln.strip()), "")
     title = req.title.strip() or (first_line[:60] + ("…" if len(first_line) > 60 else ""))
     meta = {
         "id": job_id,
         "title": title,
         "created": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "duration_ms": duration,
+        "duration_ms": pos_ms,
         "chars": len(req.text),
         "voice": asdict(req.voice),
         "speakers": req.speakers,
@@ -223,21 +353,38 @@ async def generate(req: TTSRequest, progress=None) -> dict:
         "cues": [asdict(c) for c in cues],
     }
     with open(os.path.join(job_dir, "meta.json"), "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=2)
+        json.dump(meta, f, ensure_ascii=False)
     return meta
 
 
+# ---------------------------------------------------------------------------
+# Lịch sử
+# ---------------------------------------------------------------------------
+_summary_cache: dict[str, tuple[float, dict]] = {}
+
+
 def list_jobs() -> list[dict]:
-    _ensure_dirs()
     jobs = []
     for name in sorted(os.listdir(JOBS_DIR), reverse=True):
+        if name.startswith("preview-"):
+            continue
         path = os.path.join(JOBS_DIR, name, "meta.json")
-        if not name.startswith("preview-") and os.path.exists(path):
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            continue
+        cached = _summary_cache.get(path)
+        if cached and cached[0] == mtime:
+            jobs.append(cached[1])
+            continue
+        try:
             with open(path, encoding="utf-8") as f:
                 meta = json.load(f)
-            meta.pop("cues", None)
-            meta.pop("text", None)
-            jobs.append(meta)
+        except (OSError, ValueError):
+            continue  # bản ghi hỏng -> bỏ qua, không làm sập app
+        summary = {k: v for k, v in meta.items() if k not in ("cues", "text")}
+        _summary_cache[path] = (mtime, summary)
+        jobs.append(summary)
     return jobs
 
 

@@ -63,14 +63,53 @@ def test_align_units_without_words_interpolates():
     assert res[0][0] == 0 and res[-1][1] == 2000 and res[0][1] <= res[1][0]
 
 
-def test_pipeline_demo(tmp_path, monkeypatch):
+@pytest.fixture
+def demo_pipeline(tmp_path, monkeypatch):
     monkeypatch.setenv("MINKVOICE_FAKE", "1")
     from minkvoice import pipeline
+    (tmp_path / "jobs").mkdir()
+    (tmp_path / "cache").mkdir()
     monkeypatch.setattr(pipeline, "JOBS_DIR", str(tmp_path / "jobs"))
     monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path / "cache"))
+    return pipeline
+
+
+def test_pipeline_demo(demo_pipeline, tmp_path):
+    pipeline = demo_pipeline
     req = pipeline.TTSRequest(text="Xin chào các bạn.\n\nHôm nay là 15/8.", voice=Voice(engine="demo", voice="beep-low"))
     meta = asyncio.run(pipeline.generate(req))
     job = tmp_path / "jobs" / meta["id"]
     assert (job / "giong-noi.mp3").stat().st_size > 0
     assert "Hôm nay là 15/8." in (job / "phu-de.srt").read_text(encoding="utf-8")
     assert meta["duration_ms"] > 1000 and len(meta["cues"]) == 2
+    assert not (job / "_tam.wav").exists()
+
+
+def test_long_text_batches_and_cache(demo_pipeline, tmp_path, monkeypatch):
+    pipeline = demo_pipeline
+    monkeypatch.setattr(pipeline, "MAX_BATCH_CHARS", 120)
+    text = " ".join(f"Đây là câu thứ {i} trong bài." for i in range(40))
+    req = pipeline.TTSRequest(text=text, voice=Voice(engine="demo", voice="beep-low"))
+    steps = []
+    meta = asyncio.run(pipeline.generate(req, lambda f, m: steps.append(f)))
+    assert len(meta["cues"]) == 40
+    starts = [c["start"] for c in meta["cues"]]
+    assert starts == sorted(starts)
+    n_cache = len(list((tmp_path / "cache").glob("*.bin")))
+    assert n_cache > 5 and steps[-1] == 1.0
+    # sửa 1 câu -> chỉ đọc lại 1 khúc
+    req.text = text.replace("câu thứ 3 ", "câu số 3 ")
+    asyncio.run(pipeline.generate(req))
+    assert len(list((tmp_path / "cache").glob("*.bin"))) == n_cache + 1
+
+
+def test_cancel(demo_pipeline):
+    import threading
+
+    from minkvoice.audio import Cancelled
+    pipeline = demo_pipeline
+    ev = threading.Event()
+    ev.set()
+    req = pipeline.TTSRequest(text="Xin chào.", voice=Voice(engine="demo", voice="beep-low"))
+    with pytest.raises(Cancelled):
+        asyncio.run(pipeline.generate(req, cancel=ev))

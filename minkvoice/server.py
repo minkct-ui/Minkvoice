@@ -1,30 +1,34 @@
-"""Máy chủ web MinkVoice (FastAPI)."""
+"""MinkVoice — máy chủ web nội bộ + cửa sổ ứng dụng Windows."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import shutil
+import sys
+import threading
 import time
 import uuid
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import pipeline
-from .audio import FFmpegError
+from . import __version__, pipeline, tasks
+from .audio import FFmpegError, video_encoder
 from .engines import TTSError, available_engines
-from .normalize import normalize as normalize_text, apply_custom_dict
+from .normalize import apply_custom_dict, normalize as normalize_text
+from .paths import DATA_DIR, LOG_FILE, STATIC_DIR, VIDEOS_DIR, open_in_explorer
 from .script import PAUSE_RE, Voice
 from .video import SubStyle, merge_into_video, video_from_image
 
-STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
-VIDEOS_DIR = os.path.join(pipeline.DATA_DIR, "videos")
+log = logging.getLogger("minkvoice")
+app = FastAPI(title="MinkVoice", docs_url=None, redoc_url=None)
 
-app = FastAPI(title="MinkVoice — Giọng nói tiếng Việt")
+_last_seen = {"t": 0.0}  # nhịp tim từ giao diện (để tự tắt khi đóng trình duyệt)
 
 
 class VoiceIn(BaseModel):
@@ -46,7 +50,7 @@ class DictEntry(BaseModel):
 
 
 class TTSIn(BaseModel):
-    text: str = Field(..., max_length=100_000)
+    text: str = Field(..., max_length=300_000)
     title: str = ""
     voice: VoiceIn = VoiceIn()
     dialogue: bool = False
@@ -63,9 +67,14 @@ class TTSIn(BaseModel):
 
 
 class NormalizeIn(BaseModel):
-    text: str = Field(..., max_length=100_000)
+    text: str = Field(..., max_length=300_000)
     custom_dict: list[DictEntry] = []
     normalize: bool = True
+
+
+class OpenIn(BaseModel):
+    job_id: str = ""
+    video_id: str = ""
 
 
 def _dict(entries: list[DictEntry]) -> list[dict]:
@@ -74,12 +83,32 @@ def _dict(entries: list[DictEntry]) -> list[dict]:
 
 def _error(exc: Exception) -> JSONResponse:
     status = 400 if isinstance(exc, (ValueError, TTSError, FFmpegError)) else 500
+    if status == 500:
+        log.exception("Lỗi máy chủ")
     return JSONResponse({"error": str(exc)}, status_code=status)
+
+
+def _local_only(request: Request) -> None:
+    host = request.client.host if request.client else ""
+    if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        raise HTTPException(403, "Chỉ dùng được trên máy này")
+
+
+# ---------------------------------------------------------------------------
+@app.get("/api/info")
+def info():
+    return {"app": "MinkVoice", "version": __version__, "data_dir": DATA_DIR}
 
 
 @app.get("/api/voices")
 def voices():
     return {"engines": available_engines()}
+
+
+@app.post("/api/ping")
+def ping():
+    _last_seen["t"] = time.time()
+    return {"ok": True}
 
 
 @app.post("/api/normalize")
@@ -97,9 +126,8 @@ def preview_normalize(body: NormalizeIn):
     return {"text": "\n".join(lines)}
 
 
-@app.post("/api/tts")
-async def tts(body: TTSIn):
-    req = pipeline.TTSRequest(
+def _tts_request(body: TTSIn) -> pipeline.TTSRequest:
+    return pipeline.TTSRequest(
         text=body.text,
         title=body.title,
         voice=Voice(**body.voice.model_dump()),
@@ -114,11 +142,45 @@ async def tts(body: TTSIn):
         show_speaker=body.show_speaker,
         preview=body.preview,
     )
-    try:
-        meta = await pipeline.generate(req)
-    except Exception as exc:  # noqa: BLE001
-        return _error(exc)
-    return meta
+
+
+async def _cancellable(task: tasks.Task, coro):
+    fut = asyncio.ensure_future(coro)
+    while not fut.done():
+        await asyncio.wait({fut}, timeout=0.3)
+        if task.cancel.is_set() and not fut.done():
+            fut.cancel()
+    return fut.result()
+
+
+@app.post("/api/tts")
+async def tts(body: TTSIn):
+    req = _tts_request(body)
+    if body.preview:  # nghe thử: ngắn, trả kết quả ngay
+        try:
+            return await pipeline.generate(req)
+        except Exception as exc:  # noqa: BLE001
+            return _error(exc)
+
+    async def work(task: tasks.Task):
+        def progress(frac: float, msg: str) -> None:
+            task.progress, task.message = frac, msg
+        return await _cancellable(task, pipeline.generate(req, progress, task.cancel))
+
+    return {"task_id": tasks.start("tts", work).id}
+
+
+@app.get("/api/tasks/{task_id}")
+def task_status(task_id: str):
+    t = tasks.get(task_id)
+    if not t:
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    return t.public()
+
+
+@app.post("/api/tasks/{task_id}/cancel")
+def task_cancel(task_id: str):
+    return {"ok": tasks.cancel(task_id)}
 
 
 @app.get("/api/jobs")
@@ -142,9 +204,34 @@ def delete_job(job_id: str):
     return {"ok": True}
 
 
+@app.post("/api/open-folder")
+def open_folder(body: OpenIn, request: Request):
+    _local_only(request)
+    if body.job_id:
+        path = pipeline.job_dir(body.job_id)
+    elif body.video_id and re.fullmatch(r"[\w\-]+", body.video_id):
+        path = os.path.join(VIDEOS_DIR, body.video_id)
+    else:
+        path = DATA_DIR
+    if not os.path.isdir(path):
+        raise HTTPException(404, "Thư mục không còn")
+    try:
+        open_in_explorer(path)
+    except Exception as exc:  # noqa: BLE001
+        return _error(ValueError(f"Không mở được thư mục: {exc}"))
+    return {"ok": True, "path": path}
+
+
+@app.post("/api/shutdown")
+def shutdown(request: Request):
+    _local_only(request)
+    threading.Timer(0.3, lambda: os._exit(0)).start()
+    return {"ok": True}
+
+
 def _safe_file(path: str) -> str:
     full = os.path.abspath(path)
-    if not full.startswith(pipeline.DATA_DIR + os.sep) or not os.path.isfile(full):
+    if not full.startswith(DATA_DIR + os.sep) or not os.path.isfile(full):
         raise HTTPException(404, "Không tìm thấy file")
     return full
 
@@ -163,6 +250,9 @@ def video_file(vid: str, name: str, download: int = 0):
     return FileResponse(full, filename=name if download else None)
 
 
+# ---------------------------------------------------------------------------
+# Video
+# ---------------------------------------------------------------------------
 def _ext(filename: str | None, default: str) -> str:
     ext = os.path.splitext(filename or "")[1].lower()
     return ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else default
@@ -187,8 +277,38 @@ def _prepare_work(job_id: str) -> tuple[str, str, dict]:
     return vid, work, {**meta, "voice_name": voice_name}
 
 
+def _cleanup(work: str, keep: str):
+    """Xoá file đầu vào sau khi xuất xong (tiết kiệm ổ đĩa); xoá cả thư mục nếu thất bại."""
+    def run() -> None:
+        out = os.path.join(work, keep)
+        if not os.path.exists(out):
+            shutil.rmtree(work, ignore_errors=True)
+            return
+        for n in os.listdir(work):
+            if n != keep:
+                try:
+                    os.remove(os.path.join(work, n))
+                except OSError:
+                    pass
+    return run
+
+
 def _style(mode: str, size: int, color: str, box: bool, position: str, line_chars: int) -> SubStyle:
     return SubStyle(mode=mode, size_px=size, color=color, box=box, position=position, line_chars=line_chars)
+
+
+def _video_task(vid: str, work: str, out_name: str, fn, *args, **kwargs) -> dict:
+    async def job(task: tasks.Task):
+        task.message = "Đang xuất video…"
+
+        def progress(frac: float) -> None:
+            task.progress = 0.02 + 0.96 * frac
+            task.message = f"Đang xuất video… {int(frac * 100)}%"
+
+        result = await asyncio.to_thread(fn, *args, progress=progress, cancel=task.cancel, **kwargs)
+        return {"url": f"/files/videos/{vid}/{result['file']}", "duration": result["duration"], "video_id": vid}
+
+    return {"task_id": tasks.start("video", job, cleanup=_cleanup(work, out_name)).id}
 
 
 @app.post("/api/video/merge")
@@ -202,6 +322,7 @@ async def video_merge(
     music_volume: float = Form(0.15),
     voice_delay: float = Form(0.0),
     fit: str = Form("extend"),
+    max_height: int = Form(0),
     sub_mode: str = Form("burn"),
     sub_size: int = Form(0),
     sub_color: str = Form("#FFFFFF"),
@@ -209,6 +330,7 @@ async def video_merge(
     sub_position: str = Form("bottom"),
     sub_line_chars: int = Form(0),
 ):
+    work = None
     try:
         vid, work, meta = _prepare_work(job_id)
         video_name = "input" + _ext(video.filename, ".mp4")
@@ -217,15 +339,18 @@ async def video_merge(
         if music is not None and music.filename:
             music_name = "music" + _ext(music.filename, ".mp3")
             await _save_upload(music, os.path.join(work, music_name))
-        result = await asyncio.to_thread(
-            merge_into_video, work, video_name, meta["voice_name"], meta.get("cues", []), "video-long-tieng.mp4",
+        out = "video-long-tieng.mp4"
+        return _video_task(
+            vid, work, out, merge_into_video, work, video_name, meta["voice_name"], meta.get("cues", []), out,
             voice_volume=voice_volume, original_volume=original_volume, duck=duck,
             music_name=music_name, music_volume=music_volume, voice_delay=voice_delay, fit=fit,
+            max_height=max_height,
             style=_style(sub_mode, sub_size, sub_color, sub_box, sub_position, sub_line_chars),
         )
     except Exception as exc:  # noqa: BLE001
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
         return _error(exc)
-    return {"url": f"/files/videos/{vid}/{result['file']}", "duration": result["duration"]}
 
 
 @app.post("/api/video/from-image")
@@ -244,6 +369,7 @@ async def video_image(
     sub_position: str = Form("middle"),
     sub_line_chars: int = Form(0),
 ):
+    work = None
     try:
         vid, work, meta = _prepare_work(job_id)
         image_name = None
@@ -254,43 +380,177 @@ async def video_image(
         if music is not None and music.filename:
             music_name = "music" + _ext(music.filename, ".mp3")
             await _save_upload(music, os.path.join(work, music_name))
-        result = await asyncio.to_thread(
-            video_from_image, work, meta["voice_name"], meta.get("cues", []), "video-tu-anh.mp4",
+        out = "video-tu-anh.mp4"
+        return _video_task(
+            vid, work, out, video_from_image, work, meta["voice_name"], meta.get("cues", []), out,
             image_name=image_name, aspect=aspect, bg_color=bg_color, zoom=zoom,
             music_name=music_name, music_volume=music_volume,
             style=_style(sub_mode, sub_size, sub_color, sub_box, sub_position, sub_line_chars),
         )
     except Exception as exc:  # noqa: BLE001
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
         return _error(exc)
-    return {"url": f"/files/videos/{vid}/{result['file']}", "duration": result["duration"]}
 
 
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"), headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
-def main() -> None:
+@app.on_event("startup")
+async def _warmup() -> None:
+    # Dò bộ mã hoá card đồ hoạ trong nền để lần xuất video đầu tiên không phải chờ
+    asyncio.get_running_loop().run_in_executor(None, _safe_detect)
+
+
+def _safe_detect() -> None:
+    try:
+        log.info("Bộ mã hoá video: %s", video_encoder())
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Khởi động
+# ---------------------------------------------------------------------------
+def setup_logging() -> None:
+    from logging.handlers import RotatingFileHandler
+
+    # Bản exe không có cửa sổ console: sys.stdout/err là None -> chuyển vào file log
+    if sys.stdout is None or sys.stderr is None:
+        stream = open(LOG_FILE + ".console", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout = sys.stdout or stream
+        sys.stderr = sys.stderr or stream
+    handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    root = logging.getLogger("minkvoice")
+    root.setLevel(logging.INFO)
+    root.addHandler(handler)
+
+
+def _port_free(host: str, port: int) -> bool:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def _is_minkvoice(url: str) -> bool:
+    import json
+    import urllib.request
+
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url + "/api/info", timeout=1.5) as r:
+            return json.load(r).get("app") == "MinkVoice"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _make_server(host: str, port: int):
+    import uvicorn
+
+    config = uvicorn.Config(app, host=host, port=port, log_level="warning", log_config=None,
+                            access_log=False, timeout_keep_alive=5)
+    return uvicorn.Server(config)
+
+
+def _watchdog(server, idle_s: int = 90) -> None:
+    """Chế độ trình duyệt: tự tắt khi đã đóng hết tab (không còn nhịp tim) và không còn việc đang chạy."""
+    while not server.should_exit:
+        time.sleep(10)
+        seen = _last_seen["t"]
+        if seen and time.time() - seen > idle_s and not tasks.any_running():
+            log.info("Không còn cửa sổ nào mở, tự tắt.")
+            server.should_exit = True
+
+
+def _run_window(url: str, server) -> bool:
+    """Mở cửa sổ ứng dụng riêng (Edge WebView2 có sẵn trên Windows 10/11). Trả False nếu không mở được."""
+    try:
+        import webview  # pywebview
+    except ImportError:
+        return False
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        webview.create_window("MinkVoice — Giọng nói tiếng Việt", url, width=1360, height=900,
+                              min_size=(960, 640), text_select=True)
+        webview.start(gui="edgechromium" if os.name == "nt" else None, private_mode=False,
+                      storage_path=os.path.join(DATA_DIR, "webview"))
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Không mở được cửa sổ ứng dụng (%s), chuyển sang trình duyệt.", exc)
+        return False
+
+
+def main(argv: list[str] | None = None) -> None:
     import argparse
     import webbrowser
-
-    import uvicorn
 
     parser = argparse.ArgumentParser(description="MinkVoice — tạo giọng nói tiếng Việt")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--no-browser", action="store_true")
-    args = parser.parse_args()
-    url = f"http://{args.host}:{args.port}"
-    print(f"\n  MinkVoice đang chạy: {url}\n  (Nhấn Ctrl+C để tắt)\n")
-    if not args.no_browser:
-        import threading
+    parser.add_argument("--browser", action="store_true", help="mở bằng trình duyệt thay vì cửa sổ riêng")
+    parser.add_argument("--no-browser", action="store_true", help="chỉ chạy máy chủ (không mở giao diện)")
+    parser.add_argument("--selftest", action="store_true", help="tự kiểm tra rồi thoát")
+    parser.add_argument("--online", action="store_true", help="(với --selftest) thử cả giọng đọc thật qua mạng")
+    args = parser.parse_args(argv)
 
-        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    setup_logging()
+    if args.selftest:
+        from .selftest import run_selftest
+
+        sys.exit(run_selftest(online=args.online))
+
+    port = args.port
+    url = f"http://127.0.0.1:{port}"
+    if not _port_free(args.host, port):
+        if _is_minkvoice(url):  # đã mở rồi -> chỉ hiện lại giao diện
+            if not args.no_browser:
+                webbrowser.open(url)
+            return
+        port = next(p for p in range(port + 1, port + 50) if _port_free(args.host, p))
+        url = f"http://127.0.0.1:{port}"
+
+    server = _make_server(args.host, port)
+    log.info("MinkVoice %s chạy tại %s (dữ liệu: %s)", __version__, url, DATA_DIR)
+    print(f"\n  MinkVoice đang chạy: {url}\n  Dữ liệu lưu tại: {DATA_DIR}\n  (Đóng cửa sổ hoặc nhấn Ctrl+C để tắt)\n")
+
+    if args.no_browser:
+        server.run()
+        return
+
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):  # chờ máy chủ sẵn sàng (tối đa 10 giây)
+        if server.started:
+            break
+        time.sleep(0.1)
+
+    if not args.browser and _run_window(url, server):
+        server.should_exit = True  # đóng cửa sổ = tắt hẳn ứng dụng, giải phóng tài nguyên
+        thread.join(timeout=5)
+        return
+
+    webbrowser.open(url)
+    threading.Thread(target=_watchdog, args=(server,), daemon=True).start()
+    try:
+        while thread.is_alive():
+            thread.join(0.5)
+    except KeyboardInterrupt:
+        server.should_exit = True
+        thread.join(timeout=5)
 
 
 if __name__ == "__main__":

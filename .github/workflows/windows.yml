@@ -1,0 +1,108 @@
+name: Build Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Cài thư viện
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+
+      - name: Tải ffmpeg (bản essentials, có libass + mã hoá card đồ hoạ)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-tmp
+          New-Item -ItemType Directory -Force ffmpeg | Out-Null
+          Get-ChildItem ffmpeg-tmp -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination ffmpeg
+          Get-ChildItem ffmpeg-tmp -Recurse -Include LICENSE* | Select-Object -First 1 | Copy-Item -Destination ffmpeg\LICENSE.txt
+          "$PWD\ffmpeg" | Out-File -FilePath $env:GITHUB_PATH -Append
+          .\ffmpeg\ffmpeg.exe -hide_banner -version | Select-Object -First 1
+
+      - name: Kiểm thử (pytest trên Windows)
+        run: python -m pytest -q tests
+
+      - name: Đóng gói MinkVoice.exe
+        run: pyinstaller packaging/MinkVoice.spec --noconfirm --distpath dist --workpath build
+
+      - name: Gắn ffmpeg vào bản đóng gói
+        shell: pwsh
+        run: Copy-Item -Recurse ffmpeg dist\MinkVoice\ffmpeg
+
+      - name: Tự kiểm tra bản exe (offline)
+        shell: pwsh
+        run: |
+          $env:MINKVOICE_DATA = "$PWD\selftest-offline"
+          $p = Start-Process dist\MinkVoice\MinkVoice.exe -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content "$env:MINKVOICE_DATA\minkvoice.log.console" -Encoding utf8
+          if ($p.ExitCode -ne 0) { throw "Tự kiểm tra thất bại (mã $($p.ExitCode))" }
+
+      - name: Tự kiểm tra giọng đọc thật qua mạng (Microsoft Edge)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:MINKVOICE_DATA = "$PWD\selftest-data"
+          $p = Start-Process dist\MinkVoice\MinkVoice.exe -ArgumentList "--selftest","--online" -Wait -PassThru
+          Get-Content "$env:MINKVOICE_DATA\minkvoice.log.console" -Encoding utf8
+          Get-ChildItem dist\MinkVoice -Recurse | Measure-Object -Property Length -Sum | ForEach-Object { "Dung lượng: {0:N1} MB" -f ($_.Sum / 1MB) }
+          if ($p.ExitCode -ne 0) { throw "Tự kiểm tra thất bại (mã $($p.ExitCode))" }
+
+      - name: Đo khởi động và RAM khi chạy
+        shell: pwsh
+        run: |
+          $env:MINKVOICE_DATA = "$PWD\run-data"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process dist\MinkVoice\MinkVoice.exe -ArgumentList "--no-browser","--port","8123" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 100; $i++) {
+            try { Invoke-RestMethod http://127.0.0.1:8123/api/info | Out-Null; $ok = $true; break } catch { Start-Sleep -Milliseconds 200 }
+          }
+          $sw.Stop()
+          if (-not $ok) { throw "Máy chủ không khởi động" }
+          Start-Sleep 3
+          $p.Refresh()
+          "Khởi động: {0:N1} giây" -f $sw.Elapsed.TotalSeconds
+          "RAM: {0:N0} MB" -f ($p.WorkingSet64 / 1MB)
+          Invoke-RestMethod -Method Post http://127.0.0.1:8123/api/shutdown | Out-Null
+          Start-Sleep 2
+          if (-not $p.HasExited) { Stop-Process $p }
+
+      - name: Tạo bản portable và bộ cài
+        shell: pwsh
+        run: |
+          $env:MINKVOICE_VERSION = (python -c "import minkvoice; print(minkvoice.__version__)")
+          Copy-Item -Recurse dist\MinkVoice portable\MinkVoice
+          "Có file này thì dữ liệu được lưu ngay trong thư mục data cạnh MinkVoice.exe" | Out-File portable\MinkVoice\portable.txt -Encoding utf8
+          Compress-Archive portable\MinkVoice dist\MinkVoice-Windows-portable.zip
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc packaging\installer.iss
+          Get-ChildItem dist -File | Format-Table Name, @{n="MB";e={"{0:N1}" -f ($_.Length/1MB)}}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MinkVoice-Setup
+          path: dist/MinkVoice-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MinkVoice-Windows-portable
+          path: dist/MinkVoice-Windows-portable.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: giong-doc-mau
+          path: selftest-data/jobs/**/giong-noi.mp3

@@ -1,10 +1,26 @@
-"""Xử lý âm thanh bằng ffmpeg: giải mã, ghép, chèn khoảng lặng, xuất file."""
+"""Xử lý âm thanh/video bằng ffmpeg.
+
+Tối ưu cho máy yếu:
+- ffmpeg chạy ở mức ưu tiên thấp (máy vẫn mượt khi đang xuất video), không bật cửa sổ đen trên Windows.
+- Tự dùng bộ mã hoá video của card đồ hoạ (NVIDIA / Intel / AMD) nếu có, nhẹ CPU hơn nhiều.
+- Có tiến độ (%) và huỷ giữa chừng.
+"""
 
 from __future__ import annotations
 
+import functools
 import json
+import logging
+import os
 import shutil
 import subprocess
+import tempfile
+import threading
+from typing import Callable
+
+from .paths import IS_WINDOWS, bundled_tool
+
+log = logging.getLogger("minkvoice")
 
 SAMPLE_RATE = 24000
 BYTES_PER_SAMPLE = 2  # s16le mono
@@ -14,25 +30,151 @@ class FFmpegError(RuntimeError):
     pass
 
 
-def ffmpeg_bin() -> str:
-    exe = shutil.which("ffmpeg")
+class Cancelled(Exception):
+    """Người dùng bấm Huỷ."""
+
+
+def _tool(name: str) -> str:
+    exe = bundled_tool(name) or shutil.which(name)
     if not exe:
         raise FFmpegError(
-            "Không tìm thấy ffmpeg. Cài ffmpeg rồi chạy lại "
-            "(Windows: winget install ffmpeg, macOS: brew install ffmpeg, Ubuntu: sudo apt install ffmpeg)."
+            f"Không tìm thấy {name}. Bản cài đặt Windows đã có sẵn ffmpeg; nếu chạy từ mã nguồn hãy cài ffmpeg "
+            "(Windows: winget install ffmpeg)."
         )
     return exe
 
 
-def run_ffmpeg(args: list[str], input_bytes: bytes | None = None, cwd: str | None = None) -> bytes:
-    cmd = [ffmpeg_bin(), "-hide_banner", "-v", "error", "-y", *args]
-    proc = subprocess.run(cmd, input=input_bytes, capture_output=True, cwd=cwd)
-    if proc.returncode != 0:
-        msg = proc.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise FFmpegError("ffmpeg lỗi: " + " | ".join(msg[-5:]))
-    return proc.stdout
+def ffmpeg_bin() -> str:
+    return _tool("ffmpeg")
 
 
+def _popen_kwargs(low_priority: bool) -> dict:
+    kw: dict = {}
+    if IS_WINDOWS:
+        flags = 0x08000000  # CREATE_NO_WINDOW
+        if low_priority:
+            flags |= 0x00004000  # BELOW_NORMAL_PRIORITY_CLASS
+        kw["creationflags"] = flags
+    elif low_priority:
+        kw["preexec_fn"] = lambda: os.nice(10)
+    return kw
+
+
+def run_ffmpeg(
+    args: list[str],
+    input_bytes: bytes | None = None,
+    cwd: str | None = None,
+    *,
+    low_priority: bool = False,
+    total_s: float | None = None,
+    progress: Callable[[float], None] | None = None,
+    cancel: threading.Event | None = None,
+) -> bytes:
+    """Chạy ffmpeg. Nếu có total_s + progress thì báo tiến độ 0..1; cancel để dừng giữa chừng."""
+    base = [ffmpeg_bin(), "-hide_banner", "-nostdin", "-v", "error", "-y"]
+    if progress is None and cancel is None:
+        proc = subprocess.run(base + args, input=input_bytes, capture_output=True, cwd=cwd,
+                              **_popen_kwargs(low_priority))
+        if proc.returncode != 0:
+            raise FFmpegError(_err(proc.stderr))
+        return proc.stdout
+
+    # Chế độ có tiến độ: đọc "-progress pipe:1"
+    with tempfile.TemporaryFile() as errf:
+        proc = subprocess.Popen(base + ["-progress", "pipe:1", "-nostats"] + args, cwd=cwd,
+                                stdout=subprocess.PIPE, stderr=errf, stdin=subprocess.DEVNULL,
+                                **_popen_kwargs(low_priority))
+        done = threading.Event()
+        if cancel is not None:
+            def watch():
+                while not done.wait(0.25):
+                    if cancel.is_set():
+                        if proc.poll() is None:
+                            proc.kill()
+                        return
+            threading.Thread(target=watch, daemon=True).start()
+        assert proc.stdout is not None
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", "replace").strip()
+            if progress and total_s and line.startswith("out_time_us="):
+                try:
+                    progress(min(1.0, int(line.split("=", 1)[1]) / 1e6 / total_s))
+                except ValueError:
+                    pass
+        proc.wait()
+        done.set()
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        if proc.returncode != 0:
+            errf.seek(0)
+            raise FFmpegError(_err(errf.read()))
+    return b""
+
+
+def _err(stderr: bytes) -> str:
+    msg = stderr.decode("utf-8", "replace").strip().splitlines()
+    return "ffmpeg lỗi: " + (" | ".join(msg[-4:]) or "không rõ")
+
+
+# ---------------------------------------------------------------------------
+# Bộ mã hoá video: ưu tiên card đồ hoạ
+# ---------------------------------------------------------------------------
+ENCODERS: dict[str, list[str]] = {
+    "h264_nvenc": ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23", "-pix_fmt", "yuv420p"],
+    "h264_qsv": ["-c:v", "h264_qsv", "-global_quality", "23", "-pix_fmt", "nv12"],
+    "h264_amf": ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24",
+                 "-pix_fmt", "yuv420p"],
+    "libx264": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p"],
+}
+
+
+@functools.lru_cache(maxsize=1)
+def video_encoder() -> str:
+    if os.environ.get("MINKVOICE_HWENC", "1") == "0":
+        return "libx264"
+    try:
+        listing = run_ffmpeg(["-encoders"]).decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return "libx264"
+    for name in ("h264_nvenc", "h264_qsv", "h264_amf"):
+        if name not in listing:
+            continue
+        try:
+            run_ffmpeg(["-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.2", *ENCODERS[name], "-f", "null", "-"])
+            log.info("Dùng bộ mã hoá phần cứng %s", name)
+            return name
+        except FFmpegError:
+            continue
+    return "libx264"
+
+
+def encoder_args(name: str | None = None, still: bool = False) -> list[str]:
+    name = name or video_encoder()
+    args = list(ENCODERS[name])
+    if name == "libx264" and still:
+        args += ["-tune", "stillimage"]
+    return args
+
+
+def run_video(args_before_codec: list[str], args_after_codec: list[str], cwd: str, **kw) -> None:
+    """Chạy lệnh xuất video; nếu mã hoá bằng card đồ hoạ lỗi thì tự chuyển sang CPU."""
+    still = kw.pop("still", False)
+    enc = video_encoder()
+    try:
+        run_ffmpeg(args_before_codec + encoder_args(enc, still) + args_after_codec, cwd=cwd, low_priority=True, **kw)
+    except FFmpegError:
+        if enc == "libx264":
+            raise
+        log.warning("Bộ mã hoá %s lỗi, chuyển sang libx264", enc)
+        video_encoder.cache_clear()
+        os.environ["MINKVOICE_HWENC"] = "0"
+        run_ffmpeg(args_before_codec + encoder_args("libx264", still) + args_after_codec, cwd=cwd,
+                   low_priority=True, **kw)
+
+
+# ---------------------------------------------------------------------------
+# Âm thanh
+# ---------------------------------------------------------------------------
 def tempo_filters(rate_pct: int, pitch_hz: int) -> list[str]:
     """Bộ lọc chỉnh tốc độ / cao độ cho engine không tự hỗ trợ (Google)."""
     filters: list[str] = []
@@ -70,8 +212,9 @@ def pcm_ms(pcm: bytes) -> int:
     return int(len(pcm) / BYTES_PER_SAMPLE / SAMPLE_RATE * 1000)
 
 
-def export(pcm: bytes, out_path: str, fmt: str = "mp3", loudnorm: bool = False) -> None:
-    args = ["-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-i", "pipe:0"]
+def export_file(wav_path: str, out_path: str, fmt: str = "mp3", loudnorm: bool = False) -> None:
+    """Chuyển file WAV tạm thành định dạng cuối (đọc từ đĩa, không giữ cả bài trong RAM)."""
+    args = ["-i", wav_path]
     if loudnorm:
         args += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
     if fmt == "wav":
@@ -80,24 +223,40 @@ def export(pcm: bytes, out_path: str, fmt: str = "mp3", loudnorm: bool = False) 
         args += ["-ar", "48000", "-c:a", "aac", "-b:a", "192k", out_path]
     else:
         args += ["-ar", "48000", "-c:a", "libmp3lame", "-b:a", "192k", out_path]
-    run_ffmpeg(args, input_bytes=pcm)
+    run_ffmpeg(args, low_priority=True)
+
+
+def export(pcm: bytes, out_path: str, fmt: str = "mp3", loudnorm: bool = False) -> None:
+    import wave
+
+    fd, tmp = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    try:
+        with wave.open(tmp, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SAMPLE_RATE)
+            w.writeframes(pcm)
+        export_file(tmp, out_path, fmt, loudnorm)
+    finally:
+        os.remove(tmp)
 
 
 def probe(path: str) -> dict:
-    exe = shutil.which("ffprobe")
-    if not exe:
-        raise FFmpegError("Không tìm thấy ffprobe (đi kèm ffmpeg).")
     proc = subprocess.run(
-        [exe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
-        capture_output=True,
+        [_tool("ffprobe"), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
+        capture_output=True, **_popen_kwargs(False),
     )
     if proc.returncode != 0:
         raise FFmpegError("Không đọc được file media: " + proc.stderr.decode("utf-8", "replace")[-300:])
     info = json.loads(proc.stdout or b"{}")
     streams = info.get("streams", [])
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    duration = float(info.get("format", {}).get("duration") or 0)
+    if not duration and video:
+        duration = float(video.get("duration") or 0)
     return {
-        "duration": float(info.get("format", {}).get("duration") or 0),
+        "duration": duration,
         "has_audio": any(s.get("codec_type") == "audio" for s in streams),
         "has_video": video is not None,
         "width": int(video.get("width", 0)) if video else 0,

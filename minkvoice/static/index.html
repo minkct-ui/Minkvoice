@@ -4,12 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MinkVoice — Giọng nói tiếng Việt cho video</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/themes.css">
+  <script src="/static/theme-boot.js"></script>
 </head>
 <body>
+<div id="bg"></div><div id="bg-dim"></div>
 <header class="topbar">
   <div class="brand">
-    <span class="logo">◉</span>
+    <span class="logo mink"><img src="/static/mink/logo.png" alt="Mink"></span>
     <div>
       <h1>MinkVoice</h1>
       <p>Văn bản → giọng nói tiếng Việt, phụ đề và ghép vào video</p>
@@ -21,6 +25,9 @@
     <button class="tab" data-tab="image">🖼️ Video từ ảnh</button>
     <button class="tab" data-tab="dict">📖 Từ điển phát âm</button>
     <button class="tab" data-tab="history">🕘 Lịch sử</button>
+    <button class="tab" data-tab="look">🎨 Giao diện</button>
+    <button class="tab icon" id="btn-folder" title="Mở thư mục dữ liệu">📂</button>
+    <button class="tab icon" id="btn-exit" title="Thoát MinkVoice">⏻</button>
   </nav>
 </header>
 
@@ -55,6 +62,10 @@ Mẹo:
       </div>
 
       <div class="card settings">
+        <div class="mink-tip">
+          <img class="mink-img" id="tip-img" src="/static/mink/chao.webp" alt="Mink">
+          <div class="bubble" id="tip-text">Chào bạn! Mình là Mink. Dán kịch bản vào bên trái rồi bấm “Tạo giọng nói” nhé!</div>
+        </div>
         <h3>Giọng đọc</h3>
         <label>Giọng
           <select id="voice"></select>
@@ -123,7 +134,8 @@ Mẹo:
 
     <div id="result" class="card result hidden">
       <div class="result-head">
-        <div>
+        <img class="mink-img" src="/static/mink/mung.webp" alt="">
+        <div style="flex:1">
           <h3 id="result-title"></h3>
           <p class="muted" id="result-info"></p>
         </div>
@@ -133,6 +145,7 @@ Mẹo:
           <a class="btn" id="dl-vtt" download>⬇ VTT</a>
           <a class="btn" id="dl-zip" download>⬇ Trọn bộ (ZIP)</a>
           <button class="btn accent" id="go-merge">🎬 Ghép vào video →</button>
+          <button class="btn" id="open-job">📂 Mở thư mục</button>
           <button class="btn accent" id="go-image">🖼️ Làm video từ ảnh →</button>
         </div>
       </div>
@@ -171,6 +184,12 @@ Mẹo:
             <option value="extend">Giữ khung hình cuối cho đến hết giọng đọc</option>
             <option value="cut">Cắt theo độ dài video</option>
           </select></label>
+        <label>Độ phân giải xuất
+          <select id="mv-height">
+            <option value="0">Giữ nguyên như video gốc</option>
+            <option value="1080">Tối đa 1080p (nhanh hơn với video 2K/4K)</option>
+            <option value="720">Tối đa 720p (nhanh nhất, nhẹ máy)</option>
+          </select></label>
         <h3>Phụ đề</h3>
         <div class="substyle" data-prefix="mv"></div>
         <button id="btn-merge" class="primary big">🎬 Ghép video</button>
@@ -178,7 +197,7 @@ Mẹo:
     </div>
     <div class="card hidden" id="merge-result">
       <video id="merge-player" controls></video>
-      <a class="btn" id="merge-dl" download>⬇ Tải video</a>
+      <div class="row"><a class="btn" id="merge-dl" download>⬇ Tải video</a><button class="btn" id="merge-open">📂 Mở thư mục</button></div>
     </div>
   </section>
 
@@ -216,7 +235,7 @@ Mẹo:
     </div>
     <div class="card hidden" id="image-result">
       <video id="image-player" controls></video>
-      <a class="btn" id="image-dl" download>⬇ Tải video</a>
+      <div class="row"><a class="btn" id="image-dl" download>⬇ Tải video</a><button class="btn" id="image-open">📂 Mở thư mục</button></div>
     </div>
   </section>
 
@@ -239,6 +258,56 @@ Mẹo:
     </div>
   </section>
 
+  <!-- ============ GIAO DIỆN ============ -->
+  <section id="tab-look" class="panel">
+    <div class="card">
+      <h3>Chủ đề</h3>
+      <p class="muted small">Bấm để đổi ngay. Mọi chủ đề đều vẽ bằng CSS nên không làm app nặng hơn.</p>
+      <div class="theme-grid" id="theme-grid"></div>
+    </div>
+    <div class="appearance">
+      <div class="card">
+        <h3>Tuỳ chỉnh</h3>
+        <div class="slider"><label>Bo góc <b id="ap-radius-val">Theo chủ đề</b></label>
+          <input id="ap-radius" type="range" min="0" max="28" step="1" value="14"></div>
+        <label>Cỡ chữ
+          <select id="ap-fs">
+            <option value="13">Nhỏ</option><option value="14">Vừa nhỏ</option><option value="15">Vừa</option>
+            <option value="16">Lớn</option><option value="17">Rất lớn</option><option value="18">Cực lớn</option>
+          </select></label>
+        <label>Phông chữ
+          <select id="ap-font">
+            <option value="">Theo chủ đề</option>
+            <option value='"Segoe UI", system-ui, sans-serif'>Segoe UI</option>
+            <option value="Arial, sans-serif">Arial</option>
+            <option value="Tahoma, sans-serif">Tahoma</option>
+            <option value='"Times New Roman", serif'>Times New Roman</option>
+            <option value="Georgia, serif">Georgia</option>
+            <option value='"Cascadia Code", Consolas, monospace'>Consolas</option>
+          </select></label>
+        <button id="ap-reset" class="ghost">↺ Đặt lại giao diện</button>
+      </div>
+      <div class="card">
+        <h3>Ảnh nền riêng</h3>
+        <div class="wall-preview" id="wall-preview">Chưa có ảnh nền</div>
+        <div class="row wrap" style="margin-top:10px">
+          <label class="btn">🖼️ Chọn ảnh <input type="file" id="wall-file" accept="image/*" hidden></label>
+          <button id="wall-remove" class="ghost">✕ Bỏ ảnh nền</button>
+        </div>
+        <div class="slider"><label>Làm tối/sáng ảnh để chữ dễ đọc <b id="wall-dim-val">45%</b></label>
+          <input id="wall-dim" type="range" min="0" max="90" step="5" value="45"></div>
+        <label class="check"><input id="wall-blur" type="checkbox" checked> Hiệu ứng kính mờ trên ảnh nền</label>
+        <p class="muted small">Ảnh được tự thu nhỏ và lưu trong máy, không gửi đi đâu.</p>
+      </div>
+      <div class="card">
+        <h3>Hiệu năng &amp; linh vật</h3>
+        <label class="check"><input id="ap-lite" type="checkbox"> Chế độ nhẹ: tắt kính mờ, đổ bóng, chuyển động (cho máy yếu)</label>
+        <label class="check"><input id="ap-mink" type="checkbox" checked> Hiện linh vật Mink</label>
+        <div class="empty"><img class="mink-img" src="/static/mink/nghi.webp" alt="Mink"><span class="muted small">Mink sẽ báo cho bạn khi xong việc hoặc gặp lỗi.</span></div>
+      </div>
+    </div>
+  </section>
+
   <!-- ============ LỊCH SỬ ============ -->
   <section id="tab-history" class="panel">
     <div class="card">
@@ -248,7 +317,16 @@ Mẹo:
   </section>
 </main>
 
-<div id="busy" class="busy hidden"><div class="spinner"></div><p id="busy-text">Đang xử lý…</p></div>
+<div id="busy" class="busy hidden">
+  <div class="busy-card">
+    <img class="mink-img" src="/static/mink/doc.webp" alt="">
+    <div class="spinner"></div>
+    <p id="busy-text">Đang xử lý…</p>
+    <div class="bar"><div id="busy-bar"></div></div>
+    <p class="muted small" id="busy-pct"></p>
+    <button id="busy-cancel" class="ghost hidden">✕ Huỷ</button>
+  </div>
+</div>
 <div id="toast" class="toast hidden"></div>
 
 <template id="substyle-tpl">
@@ -272,6 +350,7 @@ Mẹo:
   <label class="check"><input name="box" type="checkbox"> Nền tối sau chữ</label>
 </template>
 
+<footer class="foot muted small" id="foot"></footer>
 <script src="/static/app.js"></script>
 </body>
 </html>
