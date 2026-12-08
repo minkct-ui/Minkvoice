@@ -60,6 +60,39 @@ Zalo AI / Viettel AI chưa thêm vì chưa đọc được tài liệu API.
 - Tự kiểm tra: `MinkVoice.exe --selftest`. Chạy thử không cần mạng: `MINKVOICE_FAKE=1 python -m minkvoice`.
 - Chạy exe bằng Wine để thử: dùng Wine 64-bit cho app; cần `wine32:i386` mới chạy được các chương trình 32-bit như bộ cài NSIS/Inno.
 
+## Bản build (Releases) — để mọi tài khoản đều lấy được bản mới nhất
+
+Bản Windows đã build **không nằm trong git** (quá nặng); chúng nằm ở **GitHub Releases** của repo `minkct-ui/Minkvoice`,
+mỗi phiên bản một Release (tag `v<phiên bản>`, ví dụ `v1.4.0`) gồm:
+- `MinkVoice-<phiên bản>-Setup.exe` — bộ cài (khuyên dùng);
+- `MinkVoice-<phiên bản>-windows-portable.zip` — bản giải nén là chạy;
+- `MinkVoice-<phiên bản>-windows-ca-hai.zip` — gói gộp cả hai kèm hướng dẫn ngắn (để chủ dự án tải một lần).
+
+Xem / tải trong phiên Claude: `gh api repos/minkct-ui/Minkvoice/releases --jq '.[] | .tag_name, (.assets[] | .name)'` rồi
+`gh release download v1.4.0 -R minkct-ui/Minkvoice -D /tmp/dl` (nếu `gh release` bị chặn, tải bằng `gh api` theo `assets[].url` với `-H "Accept: application/octet-stream"`).
+Phát hành bản mới: `gh api -X POST repos/minkct-ui/Minkvoice/releases -f tag_name=v1.5.0 -f target_commitish=main -f name=... -F draft=true`,
+sau đó tải file lên `uploads.github.com/repos/minkct-ui/Minkvoice/releases/<id>/assets?name=<tên file>` (header `Content-Type: application/octet-stream`).
+Release đang để dạng **bản nháp (draft)**: chỉ người có quyền ghi vào repo mới thấy; chủ dự án bấm *Publish release* trên GitHub nếu muốn công khai.
+
+## Dựng môi trường build trong hộp cát Linux (không có máy Windows)
+
+Cách đã dùng để build + thử `MinkVoice.exe` ngay trong phiên Claude cloud (ngoài ra GitHub Actions hoặc máy Windows đều được):
+1. Wine: `apt-get install -y wine64` (thêm `wine32:i386` nếu cần chạy bộ cài 32-bit: `dpkg --add-architecture i386 && apt-get update`).
+2. Python Windows: tải gói NuGet `https://www.nuget.org/api/v2/package/python/3.12.8`, giải nén (zip) → `tools/python.exe`; cài `pip`
+   (`python.exe -m ensurepip`), rồi `pip install -r requirements.txt pyinstaller` bằng chính Python đó chạy dưới Wine
+   (`tools/winrun.sh <python.exe> -m pip …`). Gói pywebview cần `bottle`, `proxy_tools` (tải wheel `any` về thư mục `wheels/` nếu không ra mạng).
+3. ffmpeg Windows: `pip download imageio-ffmpeg --platform win_amd64 --only-binary=:all: --no-deps -d ffdl`, giải nén wheel,
+   lấy `ffmpeg-win-x86_64-*.exe` đặt tên `ffmpeg.exe` vào `dist/MinkVoice/ffmpeg/` cùng `README-ffmpeg.txt` (ghi chú giấy phép GPL).
+4. `pyinstaller packaging/MinkVoice.spec --noconfirm --distpath dist --workpath work` (chạy bằng Python Windows dưới Wine),
+   gắn `ffmpeg/`, rồi `tools/winrun.sh dist/MinkVoice/MinkVoice.exe --selftest` → phải "16/16 bước đạt".
+5. Giọng offline để thử: `MINKVOICE_PIPER_DIR` trỏ tới thư mục có `piper/piper.exe` + `vi-vivos-x-low.onnx(.json)` (xem `minkvoice/offline.py`).
+6. Chụp ảnh giao diện: `python tools/screenshot_server.py` + Playwright (có sẵn trong cloud: `require('playwright')`).
+
+## Hướng dẫn nhanh cho chủ dự án (mỗi tài khoản)
+
+Mở Claude, chọn repo **MinkVoice** → Claude tự đọc `CLAUDE.md` và `HANDOFF.md`, thấy ngay mình đang ở đâu. Chỉ cần nói "làm tiếp".
+Cuối mỗi phiên Claude tự cập nhật `HANDOFF.md`, đẩy lên `main` và (nếu có bản mới) đưa lên Releases, nên phiên sau ở tài khoản khác lấy được đủ.
+
 ## Lưu ý khi làm tiếp
 
 - Giọng nhân vật (trẻ em, người già…) là xử lý âm thanh trên giọng gốc Edge nên kém tự nhiên hơn giọng cloud thật.
