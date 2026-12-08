@@ -24,6 +24,7 @@
     <button class="tab active" data-tab="tts"><i data-i="mic"></i>Tạo giọng nói</button>
     <button class="tab" data-tab="merge"><i data-i="film"></i>Ghép vào video</button>
     <button class="tab" data-tab="image"><i data-i="image"></i>Video từ ảnh</button>
+    <button class="tab" data-tab="batch"><i data-i="layers"></i>Hàng loạt</button>
     <button class="tab" data-tab="dict"><i data-i="book"></i>Từ điển</button>
     <button class="tab" data-tab="history"><i data-i="clock"></i>Lịch sử</button>
     <button class="tab" data-tab="look"><i data-i="palette"></i>Cài đặt</button>
@@ -256,6 +257,29 @@ Mẹo:
   </section>
 
   <!-- ============ TỪ ĐIỂN ============ -->
+  <section id="tab-batch" class="panel">
+    <div class="card">
+      <div class="row"><h3><i data-i="layers"></i>Tạo hàng loạt</h3><span class="spacer"></span><span id="batch-count" class="muted small"></span></div>
+      <p class="muted">Thêm nhiều file văn bản hoặc phụ đề (.txt, .docx, .srt, .vtt). Mỗi file thành một file giọng nói riêng, kèm phụ đề.
+        Dùng giọng đọc và cài đặt đang chọn ở tab “Tạo giọng nói”. Kéo thả file vào khung bên dưới cũng được.</p>
+      <div class="row wrap">
+        <label class="btn"><i data-i="fileIn"></i>Thêm file <input type="file" id="batch-files" multiple accept=".txt,.md,.docx,.srt,.vtt" hidden></label>
+        <button id="batch-from-text" class="ghost" title="Tách văn bản trong ô soạn thảo ở mỗi dòng chỉ có ---"><i data-i="template"></i>Tách từ ô soạn thảo</button>
+        <button id="batch-clear" class="ghost"><i data-i="trash"></i>Xoá danh sách</button>
+      </div>
+      <div id="batch-list" class="batch-list"></div>
+      <div class="row wrap batch-foot">
+        <span id="batch-voice" class="muted small"></span><span class="spacer"></span>
+        <button id="batch-run" class="primary"><i data-i="play"></i>Tạo tất cả</button>
+      </div>
+    </div>
+    <div id="batch-result" class="card hidden">
+      <div class="row wrap"><h3><i data-i="check"></i>Kết quả</h3><span id="batch-sum" class="muted small"></span><span class="spacer"></span>
+        <a id="batch-zip" class="btn primary"><i data-i="box"></i>Tải tất cả (ZIP)</a></div>
+      <div id="batch-out" class="history"></div>
+    </div>
+  </section>
+
   <section id="tab-dict" class="panel">
     <div class="card">
       <h3><i data-i="book"></i>Từ điển phát âm</h3>
@@ -338,7 +362,7 @@ Mẹo:
           <tr><td><kbd>Ctrl</kbd> + <kbd>L</kbd></td><td>Mở thư viện giọng</td></tr>
           <tr><td><kbd>Ctrl</kbd> + <kbd>O</kbd></td><td>Nhập file văn bản / phụ đề</td></tr>
           <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd></td><td>Xem văn bản sẽ đọc</td></tr>
-          <tr><td><kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>6</kbd></td><td>Chuyển tab</td></tr>
+          <tr><td><kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>7</kbd></td><td>Chuyển tab</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Đóng cửa sổ / thư viện</td></tr>
         </table>
       </div>

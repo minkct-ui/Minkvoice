@@ -78,6 +78,16 @@ def run_selftest(online: bool = False) -> int:
         assert [c["start"] for c in m["cues"]] == [500, 4000], m["cues"]
     _step("Lồng tiếng theo phụ đề SRT", dub, results)
 
+    def batch():
+        base = pipeline.TTSRequest(text="", voice=Voice(engine="demo", voice="beep-high"))
+        r = asyncio.run(pipeline.generate_batch(base, [("Bài 1", "Xin chào."), ("Bài 2", "Tạm biệt.")]))
+        assert r["ok"] == 2 and os.path.getsize(os.path.join(pipeline.job_dir(r["id"]), r["zip"])) > 0
+        for it in r["items"]:
+            shutil.rmtree(pipeline.job_dir(it["id"]), ignore_errors=True)
+        shutil.rmtree(pipeline.job_dir(r["id"]), ignore_errors=True)
+        print(f"         {r['ok']} file + ZIP")
+    _step("Tạo hàng loạt (nhiều file + ZIP)", batch, results)
+
     if online:
         def tts_online():
             req = pipeline.TTSRequest(text="Xin chào, đây là giọng đọc thử của MinkVoice. Hôm nay là ngày 15/8.",

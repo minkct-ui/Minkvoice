@@ -251,3 +251,33 @@ def test_import_docx_and_encodings():
     assert extract_text("a.docx", buf.getvalue()) == "Xin chào\n\nViệt Nam"
     assert extract_text("a.txt", "Tiếng Việt".encode("utf-16")) == "Tiếng Việt"
     assert extract_text("a.txt", b"\xef\xbb\xbfabc\r\nd") == "abc\nd"
+
+
+def test_batch_generates_each_item_and_zip(demo_pipeline, tmp_path):
+    import zipfile
+
+    pipeline = demo_pipeline
+    base = pipeline.TTSRequest(text="", voice=Voice(engine="demo", voice="beep-low"))
+    srt = "1\n00:00:01,000 --> 00:00:02,500\nCâu một.\n\n2\n00:00:04,000 --> 00:00:05,000\nCâu hai.\n"
+    items = [("01 Bài số 1", "Xin chào các bạn."), ("Trống", "   "), ("Phụ đề", srt)]
+    steps = []
+    res = asyncio.run(pipeline.generate_batch(base, items, lambda f, m: steps.append((f, m))))
+    assert res["ok"] == 2 and res["failed"] == 1
+    assert [r["ok"] for r in res["items"]] == [True, False, True]
+    assert all(0 <= f <= 1 for f, _m in steps) and steps[-1][0] == 1.0
+    assert any("[3/3]" in m for _f, m in steps)
+    with zipfile.ZipFile(tmp_path / "jobs" / res["id"] / res["zip"]) as z:
+        assert sorted(z.namelist()) == ["01-Bai_so_1.mp3", "01-Bai_so_1.srt", "02-Phu_de.mp3", "02-Phu_de.srt"]
+    # bản lồng tiếng giữ đúng mốc thời gian của phụ đề
+    dub = pipeline.get_job(res["items"][2]["id"])
+    assert dub["cues"][1]["start"] == 4000
+    # lịch sử chỉ hiện các bản giọng nói, không hiện thư mục ZIP
+    assert len(pipeline.list_jobs()) == 2
+
+
+def test_batch_keeps_only_recent_zips(demo_pipeline, tmp_path):
+    pipeline = demo_pipeline
+    base = pipeline.TTSRequest(text="", voice=Voice(engine="demo", voice="beep-low"))
+    for i in range(pipeline.BATCH_KEEP + 2):
+        asyncio.run(pipeline.generate_batch(base, [(f"Bài {i}", f"Câu số {i}.")]))
+    assert len([d for d in os.listdir(tmp_path / "jobs") if d.startswith("batch-")]) == pipeline.BATCH_KEEP

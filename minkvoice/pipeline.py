@@ -494,3 +494,76 @@ def job_dir(job_id: str) -> str:
     if not re.fullmatch(r"[\w\-]+", job_id):
         raise ValueError("Mã không hợp lệ")
     return os.path.join(JOBS_DIR, job_id)
+
+
+# ---------------------------------------------------------------------------
+# Tạo hàng loạt: nhiều văn bản -> nhiều file, đóng gói chung một ZIP
+# ---------------------------------------------------------------------------
+BATCH_KEEP = 3  # chỉ giữ ZIP của vài lượt gần nhất (các file lẻ vẫn nằm trong Lịch sử)
+
+
+async def generate_batch(base: TTSRequest, items: list[tuple[str, str]], progress: Progress | None = None,
+                         cancel: threading.Event | None = None) -> dict:
+    """Đọc lần lượt từng văn bản (mỗi cái thành 1 mục trong Lịch sử).
+
+    Một mục lỗi (ví dụ văn bản trống) không làm hỏng cả lượt; lỗi API key thì dừng ngay vì
+    các mục sau chắc chắn cũng lỗi.
+    """
+    from dataclasses import replace
+
+    from .engines import TTSFatal
+
+    cancel = cancel or threading.Event()
+    report = progress or (lambda f, m: None)
+    if not items:
+        raise ValueError("Chưa có văn bản nào trong danh sách.")
+    n = len(items)
+    results: list[dict] = []
+    for i, (title, text) in enumerate(items):
+        if cancel.is_set():
+            raise audio.Cancelled()
+        label = title.strip() or f"Mục {i + 1}"
+
+        def sub(frac: float, msg: str, i=i, label=label) -> None:
+            report((i + frac * 0.97) / n, f"[{i + 1}/{n}] {label}: {msg}")
+
+        req = replace(base, text=text, title=title, preview=False)
+        try:
+            meta = await generate(req, sub, cancel)
+            results.append({"ok": True, "title": meta["title"], "id": meta["id"],
+                            "duration_ms": meta["duration_ms"], "files": meta["files"]})
+        except (audio.Cancelled, asyncio.CancelledError, TTSFatal):
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Hàng loạt: mục %s lỗi: %s", label, exc)
+            results.append({"ok": False, "title": label, "error": str(exc)})
+
+    ok = [r for r in results if r["ok"]]
+    if not ok:
+        raise ValueError("Không tạo được mục nào: " + "; ".join(r["error"] for r in results)[:500])
+
+    report(0.98, "Đang đóng gói ZIP…")
+    batch_id = "batch-" + time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    await asyncio.to_thread(_batch_zip, batch_id, ok)
+    report(1.0, "Xong")
+    return {"id": batch_id, "zip": "hang-loat.zip", "items": results,
+            "ok": len(ok), "failed": len(results) - len(ok),
+            "duration_ms": sum(r["duration_ms"] for r in ok)}
+
+
+def _batch_zip(batch_id: str, ok: list[dict]) -> None:
+    old = sorted(d for d in os.listdir(JOBS_DIR) if d.startswith("batch-"))
+    for d in old[:max(0, len(old) - (BATCH_KEEP - 1))]:
+        shutil.rmtree(os.path.join(JOBS_DIR, d), ignore_errors=True)
+    out_dir = os.path.join(JOBS_DIR, batch_id)
+    os.makedirs(out_dir, exist_ok=True)
+    width = max(2, len(str(len(ok))))
+    with zipfile.ZipFile(os.path.join(out_dir, "hang-loat.zip"), "w") as z:
+        for i, r in enumerate(ok, 1):
+            # tên file đã có số thứ tự sẵn ("01 Gioi thieu") -> bỏ đi, tránh "01-01_Gioi..."
+            name = re.sub(r"^\d+[_\-]+(?=.)", "", _safe_name(r["title"]))
+            stem = f"{i:0{width}d}-{name}"
+            src = os.path.join(JOBS_DIR, r["id"])
+            ext = os.path.splitext(r["files"]["audio"])[1]
+            z.write(os.path.join(src, r["files"]["audio"]), stem + ext, compress_type=zipfile.ZIP_STORED)
+            z.write(os.path.join(src, r["files"]["srt"]), stem + ".srt", compress_type=zipfile.ZIP_DEFLATED)

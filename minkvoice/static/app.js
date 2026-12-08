@@ -71,6 +71,7 @@ function showTab(name) {
   $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   $$('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
   if (['merge', 'image', 'history'].includes(name)) loadJobs();
+  if (name === 'batch') renderBatch();
 }
 $$('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -889,6 +890,140 @@ $('#import-file').onchange = e => { importFile(e.target.files[0]); e.target.valu
   });
 }
 
+/* ---------------- tạo hàng loạt ---------------- */
+let batch = [];
+const BATCH_MAX = 200;
+function batchVoiceLabel() {
+  const v = VMAP[$('#voice').value];
+  const fxOpt = $('#fx').value && $('#fx').selectedOptions[0];
+  const parts = [`Giọng: ${v ? v.name : 'chưa chọn'}`];
+  if (fxOpt) parts.push(fxOpt.textContent);
+  if ($('#dialogue').checked) parts.push('hội thoại nhiều giọng');
+  parts.push('định dạng ' + $('#fmt').value.toUpperCase());
+  return parts.join(' · ');
+}
+function renderBatch() {
+  const box = $('#batch-list');
+  $('#batch-voice').textContent = batchVoiceLabel();
+  const chars = batch.reduce((a, b) => a + b.text.length, 0);
+  $('#batch-count').textContent = batch.length ? `${batch.length} mục · ${chars.toLocaleString('vi')} ký tự` : '';
+  $('#batch-run').disabled = !batch.length;
+  if (!batch.length) {
+    box.innerHTML = `<div class="batch-empty">${icon('upload')}
+      <span class="muted">Kéo thả file vào đây, hoặc bấm “Thêm file”. Chọn được nhiều file một lúc.</span></div>`;
+    return;
+  }
+  box.innerHTML = '';
+  batch.forEach((it, i) => {
+    const row = document.createElement('div');
+    row.className = 'brow';
+    row.innerHTML = `<span class="bnum">${i + 1}</span>
+      <div class="bmain"><input type="text" maxlength="200" placeholder="Tên file">
+        <div class="muted small bsnip"></div></div>
+      <span class="muted small bmeta">${it.text.length.toLocaleString('vi')} ký tự${it.subs ? ' <span class="tag key">phụ đề</span>' : ''}</span>
+      <button class="ghost small" data-a="up" title="Đưa lên trên">${icon('arrow', 'up')}</button>
+      <button class="ghost small" data-a="del" title="Bỏ khỏi danh sách">${icon('close')}</button>`;
+    const inp = $('input', row);
+    inp.value = it.title;
+    inp.oninput = () => { it.title = inp.value; };
+    const snip = it.subs  // phụ đề: chỉ hiện lời thoại, bỏ số thứ tự và mốc thời gian
+      ? it.text.split('\n').filter(l => l.trim() && !/^\s*(\d+|WEBVTT.*|.*-->.*)\s*$/.test(l)).join(' ')
+      : it.text;
+    $('.bsnip', row).textContent = snip.replace(/\s+/g, ' ').slice(0, 160);
+    const up = $('[data-a=up]', row);
+    up.disabled = i === 0;
+    up.onclick = () => { [batch[i - 1], batch[i]] = [batch[i], batch[i - 1]]; renderBatch(); };
+    $('[data-a=del]', row).onclick = () => { batch.splice(i, 1); renderBatch(); };
+    box.appendChild(row);
+  });
+}
+function batchAdd(title, text) {
+  if (!text.trim()) return false;
+  if (batch.length >= BATCH_MAX) { toast(`Tối đa ${BATCH_MAX} mục mỗi lượt.`); return false; }
+  batch.push({ title: title.slice(0, 200), text, subs: SUB_RE.test(text) });
+  return true;
+}
+async function batchFiles(files) {
+  let n = 0;
+  const errs = [];
+  for (const f of files) {
+    const fd = new FormData();
+    fd.append('file', f);
+    try {
+      const r = await api('/api/import', { method: 'POST', body: fd });
+      if (batchAdd(f.name.replace(/\.[^.]+$/, ''), r.text)) n++;
+      else if (!r.text.trim()) errs.push(`${f.name}: file trống`);
+    } catch (e) { errs.push(`${f.name}: ${e.message}`); }
+  }
+  renderBatch();
+  if (errs.length) toast('Không nhập được ' + errs.join('; '));
+  else if (n) toast(`Đã thêm ${n} file.`, true);
+}
+$('#batch-files').onchange = e => { batchFiles([...e.target.files]); e.target.value = ''; };
+{
+  const zone = $('#tab-batch'), list = $('#batch-list');
+  zone.addEventListener('dragover', e => {
+    if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); list.classList.add('dragover'); }
+  });
+  zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) list.classList.remove('dragover'); });
+  zone.addEventListener('drop', e => {
+    list.classList.remove('dragover');
+    if (e.dataTransfer.files.length) { e.preventDefault(); batchFiles([...e.dataTransfer.files]); }
+  });
+}
+$('#batch-from-text').onclick = () => {
+  const parts = $('#text').value.split(/^[ \t]*-{3,}[ \t]*$/m).map(p => p.trim()).filter(Boolean);
+  if (!parts.length) { toast('Ô soạn thảo đang trống.'); return; }
+  const base = $('#title').value.trim();
+  let n = 0;
+  parts.forEach((p, i) => {
+    const first = p.split('\n')[0].replace(/^[#\s]+/, '').trim().slice(0, 60);
+    const title = parts.length > 1 ? (first || `${base || 'Phần'} ${i + 1}`) : (base || first);
+    if (batchAdd(title, p)) n++;
+  });
+  renderBatch();
+  if (parts.length > 1) toast(`Đã tách thành ${n} mục.`, true);
+  else toast('Đã thêm 1 mục. Mẹo: đặt một dòng chỉ có --- giữa các phần để tách thành nhiều file.', true);
+};
+$('#batch-clear').onclick = () => {
+  if (batch.length && !confirm('Xoá cả danh sách?')) return;
+  batch = [];
+  renderBatch();
+};
+$('#batch-run').onclick = async () => {
+  if (!batch.length) return;
+  const req = buildRequest('', { items: batch.map(b => ({ title: b.title, text: b.text })) });
+  try {
+    const r = await runTask('/api/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req),
+    }, 'Đang tạo hàng loạt…');
+    showBatchResult(r);
+    toast(r.failed ? `Xong ${r.ok} mục, ${r.failed} mục lỗi.` : `Đã tạo xong ${r.ok} file!`, !r.failed);
+    mink('mung', `Xong ${r.ok} file, tổng cộng ${fmtDur(r.duration_ms)} giọng đọc. Bấm “Tải tất cả (ZIP)” để lấy một lần nhé!`);
+  } catch (e) { toast(e.message); }
+};
+function showBatchResult(r) {
+  $('#batch-result').classList.remove('hidden');
+  $('#batch-sum').textContent = `${r.ok} file · ${fmtDur(r.duration_ms)}${r.failed ? ` · ${r.failed} lỗi` : ''}`;
+  $('#batch-zip').href = fileUrl(r.id, r.zip, 1);
+  const out = $('#batch-out');
+  out.innerHTML = '';
+  r.items.forEach((it, i) => {
+    const el = document.createElement('div');
+    el.className = 'hist' + (it.ok ? '' : ' bad');
+    el.innerHTML = it.ok
+      ? `<div><div class="t">${i + 1}. ${escapeHtml(it.title)}</div><div class="muted small">${fmtDur(it.duration_ms)}</div></div>
+        <div class="actions">
+          <a class="btn small" href="${fileUrl(it.id, it.files.audio, 1)}">${icon('download')} Âm thanh</a>
+          <a class="btn small" href="${fileUrl(it.id, it.files.srt, 1)}">${icon('cc')} SRT</a>
+        </div>
+        <audio controls preload="none" src="${fileUrl(it.id, it.files.audio)}"></audio>`
+      : `<div><div class="t">${i + 1}. ${escapeHtml(it.title)}</div><div class="small berr">${escapeHtml(it.error)}</div></div>`;
+    out.appendChild(el);
+  });
+  $('#batch-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 /* ---------------- phím tắt ---------------- */
 document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
@@ -899,7 +1034,7 @@ document.addEventListener('keydown', e => {
   else if (e.ctrlKey && !e.shiftKey && k === 'o') { e.preventDefault(); showTab('tts'); $('#import-file').click(); }
   else if (e.ctrlKey && e.shiftKey && k === 'p') { e.preventDefault(); showTab('tts'); $('#btn-preview-norm').click(); }
   else if (e.altKey && k === 'n') { e.preventDefault(); $('#btn-sample').click(); }
-  else if (e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); showTab(['tts', 'merge', 'image', 'dict', 'history', 'look'][+e.key - 1]); }
+  else if (e.altKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); showTab(['tts', 'merge', 'image', 'batch', 'dict', 'history', 'look'][+e.key - 1]); }
 });
 
 /* ---------------- khởi động ---------------- */

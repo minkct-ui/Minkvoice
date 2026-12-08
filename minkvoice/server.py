@@ -71,6 +71,16 @@ class TTSIn(BaseModel):
     dub_max_speed: float = Field(1.35, ge=1.0, le=2.0)
 
 
+class BatchItem(BaseModel):
+    title: str = Field("", max_length=200)
+    text: str = Field(..., max_length=300_000)
+
+
+class BatchIn(TTSIn):
+    text: str = ""
+    items: list[BatchItem] = Field(..., min_length=1, max_length=200)
+
+
 class NormalizeIn(BaseModel):
     text: str = Field(..., max_length=300_000)
     custom_dict: list[DictEntry] = []
@@ -233,6 +243,21 @@ async def tts(body: TTSIn):
         return await _cancellable(task, pipeline.generate(req, progress, task.cancel))
 
     return {"task_id": tasks.start("tts", work).id}
+
+
+@app.post("/api/batch")
+async def batch(body: BatchIn):
+    if sum(len(it.text) for it in body.items) > 2_000_000:
+        return JSONResponse({"error": "Tổng văn bản quá dài (tối đa 2 triệu ký tự mỗi lượt)."}, status_code=400)
+    base = _tts_request(body)
+    items = [(it.title, it.text) for it in body.items]
+
+    async def work(task: tasks.Task):
+        def progress(frac: float, msg: str) -> None:
+            task.progress, task.message = frac, msg
+        return await _cancellable(task, pipeline.generate_batch(base, items, progress, task.cancel))
+
+    return {"task_id": tasks.start("batch", work).id}
 
 
 @app.get("/api/tasks/{task_id}")

@@ -18,12 +18,13 @@ hoặc **lồng tiếng theo file phụ đề SRT**.
 | 🎭 **Hội thoại nhiều giọng** | `Nam: …`, `Nữ: …`, `Bé: …`, `Ông: …` — mỗi nhân vật chọn giọng từ thư viện. |
 | 🎬 **Lồng tiếng theo phụ đề** | Nhập / kéo thả file **.srt / .vtt**: mỗi câu đọc **đúng mốc thời gian**, câu dài hơn khoảng trống tự đọc nhanh hơn (tối đa 1,2–1,75×). Hỗ trợ `Tên: lời` để mỗi nhân vật một giọng. |
 | 📥 **Nhập file** | .txt (UTF-8, UTF-16, bảng mã Windows cũ), .docx (Word), .srt, .vtt, .md — bấm *Nhập file* hoặc kéo thả vào ô văn bản. |
+| 🗂️ **Tạo hàng loạt** | Thêm nhiều file (.txt/.docx/.srt/.vtt) hoặc tách ô soạn thảo theo dòng `---` → mỗi phần thành 1 file giọng + phụ đề, tải tất cả trong **1 file ZIP** (đặt tên `01-…`, `02-…` sẵn thứ tự). Mục lỗi không làm hỏng cả lượt. |
 | 💬 **Phụ đề tự động** | SRT / VTT căn theo từng từ, giữ chữ gốc (`15/8`); chọn độ dài câu cho video dọc. |
 | 🎞️ **Ghép vào video** | Âm lượng tiếng gốc, nhạc nền, **ducking**, độ trễ, phụ đề in lên hình (phông Việt kèm sẵn) hoặc rời; giới hạn 1080p/720p cho máy yếu; tự dùng card đồ hoạ NVIDIA/Intel/AMD nếu có. |
 | 🖼️ **Video từ ảnh** | 9:16 / 16:9 / 1:1 / 4:5, nền mờ, zoom chậm, nhạc nền. |
 | 📦 **Xuất cho dựng phim** | MP3 / WAV / M4A, -16 LUFS, tách từng đoạn, ZIP trọn bộ. |
 | 🎨 **11 chủ đề + bộ icon riêng** | Đêm, Việt Nam, Sen & Lúa, Kawaii, Đêm sao, Hoàng hôn Anime, Neon Cyber, Neumorphism, Hoàng hôn núi, Kính trong, Pastel — mỗi chủ đề có màu, phông và **bộ icon SVG phong cách riêng** (sao vàng, lấp lánh, phát sáng neon, huy hiệu nổi, kính mờ…). Ảnh nền riêng, bo góc, cỡ chữ, chế độ nhẹ. |
-| ⌨️ **Phím tắt** | `Ctrl+Enter` tạo giọng · `Alt+N` nghe thử · `Ctrl+L` thư viện giọng · `Ctrl+O` nhập file · `Ctrl+Shift+P` xem văn bản sẽ đọc · `Alt+1…6` chuyển tab. |
+| ⌨️ **Phím tắt** | `Ctrl+Enter` tạo giọng · `Alt+N` nghe thử · `Ctrl+L` thư viện giọng · `Ctrl+O` nhập file · `Ctrl+Shift+P` xem văn bản sẽ đọc · `Alt+1…7` chuyển tab. |
 | 🕘 **Lịch sử & cache** | Nghe/tải/mở lại; câu đã đọc được lưu cache (tự dọn khi quá 400 MB). |
 
 ## Cài đặt trên Windows

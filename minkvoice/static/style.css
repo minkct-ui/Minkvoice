@@ -256,7 +256,7 @@ html.lite i.ib { backdrop-filter: none; }
 .theme-card[data-theme=glass] .tc-ics { --ic-solid: #5a78ff; }
 .theme-card .tc-ics .badge-ic { display: inline-flex; }
 
-label.chip, label.btn { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; margin: 0; }
+label.chip, label.btn { flex: 0 0 auto; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; margin: 0; }
 label.chip { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: .87em; padding: 4px 10px; border-radius: 999px; }
 .nowrap { white-space: nowrap; }
 label.inline { display: flex; gap: 6px; align-items: center; margin: 0; white-space: nowrap; }
@@ -328,3 +328,23 @@ kbd { display: inline-block; padding: 1px 6px; border-radius: 5px; border: 1px s
 .result-info { flex: 1 1 260px; min-width: 260px; }
 .result-head > .row { flex: 1 1 100%; }
 .keyrow button { white-space: nowrap; flex: none; }
+
+/* ===== Tạo hàng loạt ===== */
+.batch-list { display: grid; gap: 8px; margin: 12px 0; border-radius: var(--radius); transition: outline-color .15s; outline: 2px dashed transparent; outline-offset: 3px; }
+.batch-list.dragover { outline-color: var(--accent); }
+.batch-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 16px; text-align: center;
+  border: 1.5px dashed var(--line); border-radius: var(--radius); }
+.batch-empty .ic { width: 34px; height: 34px; opacity: .8; }
+.brow { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 36px 36px; gap: 8px; align-items: center;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.bnum { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: .8em; font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.bmain input { width: 100%; font-weight: 600; }
+.bsnip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+.bmeta { white-space: nowrap; }
+.brow button { padding: 6px; justify-content: center; }
+.ic.up { transform: rotate(-90deg); }
+.batch-foot { margin-top: 4px; }
+.hist.bad { border-color: color-mix(in srgb, #e5484d 50%, var(--line)); }
+.berr { color: #e5484d; margin-top: 3px; }
+@media (max-width: 640px) { .brow { grid-template-columns: 26px minmax(0, 1fr) 34px 34px; } .bmeta { display: none; } }

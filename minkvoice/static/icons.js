@@ -48,6 +48,7 @@
     music: '<path d="M9 18V5l11-2v13"/><circle class="d" cx="6.5" cy="18" r="2.5"/><circle class="d" cx="17.5" cy="16" r="2.5"/>',
     users: '<circle class="d" cx="9" cy="8" r="3.5"/><path class="d" d="M2.5 20a6.5 6.5 0 0 1 13 0z"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>',
     heart: '<path class="d" d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
+    layers: '<path class="d" d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5M3 16.5l9 5 9-5"/>',
     gauge: '<path class="d" d="M4 16a8 8 0 1 1 16 0z"/><path d="M12 16l4-5"/>',
   };
   window.MV_ICONS = I;
