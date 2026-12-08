@@ -88,6 +88,18 @@ def run_selftest(online: bool = False) -> int:
         print(f"         {r['ok']} file + ZIP")
     _step("Tạo hàng loạt (nhiều file + ZIP)", batch, results)
 
+    def piper():
+        from . import offline
+        if not offline.installed():
+            print("         chưa tải giọng offline (Cài đặt → Giọng offline) — bỏ qua")
+            return
+        req = pipeline.TTSRequest(text="Xin chào các bạn, đây là giọng offline.", voice=Voice(engine="piper", voice="8"),
+                                  preview=True)
+        m = asyncio.run(pipeline.generate(req))
+        assert m["duration_ms"] > 1000, m["duration_ms"]
+        print(f"         đọc offline {m['duration_ms']} ms")
+    _step("Giọng offline Piper", piper, results)
+
     if online:
         def tts_online():
             req = pipeline.TTSRequest(text="Xin chào, đây là giọng đọc thử của MinkVoice. Hôm nay là ngày 15/8.",

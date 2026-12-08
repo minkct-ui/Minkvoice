@@ -36,7 +36,8 @@ class Task:
 
 _tasks: dict[str, Task] = {}
 # Chỉ 1 việc xuất video, 1 lượt hàng loạt và 2 việc tạo giọng chạy cùng lúc -> máy không bị quá tải
-_limits = {"video": asyncio.Semaphore(1), "tts": asyncio.Semaphore(2), "batch": asyncio.Semaphore(1)}
+_limits = {"video": asyncio.Semaphore(1), "tts": asyncio.Semaphore(2), "batch": asyncio.Semaphore(1),
+           "offline": asyncio.Semaphore(1)}
 
 
 def _prune() -> None:

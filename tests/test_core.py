@@ -281,3 +281,143 @@ def test_batch_keeps_only_recent_zips(demo_pipeline, tmp_path):
     for i in range(pipeline.BATCH_KEEP + 2):
         asyncio.run(pipeline.generate_batch(base, [(f"Bài {i}", f"Câu số {i}.")]))
     assert len([d for d in os.listdir(tmp_path / "jobs") if d.startswith("batch-")]) == pipeline.BATCH_KEEP
+
+
+# ---------------------------------------------------------------------------
+# Giọng offline (Piper)
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def piper_env(tmp_path, monkeypatch):
+    from minkvoice import offline
+    monkeypatch.setenv("MINKVOICE_PIPER_DIR", str(tmp_path / "pp"))
+    monkeypatch.setattr(offline, "build", lambda: ("http://x/piper.tgz", "piper"))
+    return offline
+
+
+def _fake_install(root):
+    (root / "piper").mkdir(parents=True)
+    (root / "piper" / "piper").write_bytes(b"#!/bin/sh\n")
+    (root / "vi-vivos-x-low.onnx").write_bytes(b"x")
+    (root / "vi-vivos-x-low.onnx.json").write_text("{}")
+
+
+def test_offline_catalog_locked_until_installed(piper_env, tmp_path):
+    from minkvoice import voices
+    offline = piper_env
+    vs = [v for v in voices.catalog() if v["engine"] == "piper"]
+    assert len(vs) == 24 and sum(v["gender"] == "nam" for v in vs) == 12
+    assert all(v["locked"] and v["service"] == "offline" and v["tier"] == "offline" for v in vs)
+    assert len({v["id"] for v in vs}) == 24
+    _fake_install(tmp_path / "pp")
+    assert offline.installed()
+    assert not any(v["locked"] for v in voices.catalog() if v["engine"] == "piper")
+
+
+def test_piper_engine_command_and_errors(piper_env, tmp_path, monkeypatch):
+    import subprocess
+    from minkvoice import engines
+    from minkvoice.engines import TTSFatal
+    offline = piper_env
+    voice = Voice(engine="piper", voice="8")
+    with pytest.raises(TTSFatal):  # chưa tải giọng
+        asyncio.run(engines.synthesize("Xin chào", voice))
+    _fake_install(tmp_path / "pp")
+    seen = {}
+
+    def fake_run(cmd, input=None, **kw):
+        seen["cmd"], seen["input"] = cmd, input
+        out = cmd[cmd.index("-f") + 1]
+        with open(out, "wb") as f:
+            f.write(b"RIFF" + b"\0" * 400)
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+    monkeypatch.setattr(offline.subprocess, "run", fake_run)
+    res = asyncio.run(engines.synthesize("Xin chào\ncác bạn", voice))
+    assert seen["cmd"][seen["cmd"].index("-s") + 1] == "8"
+    assert seen["input"] == "Xin chào các bạn".encode("utf-8")  # xuống dòng được gộp: Piper coi mỗi dòng là một câu
+    assert res.audio.startswith(b"RIFF") and res.needs_post
+    with pytest.raises(TTSFatal):
+        asyncio.run(engines.synthesize("a", Voice(engine="piper", voice="không-phải-số")))
+
+    monkeypatch.setattr(offline.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b"boom\n"))
+    with pytest.raises(offline.OfflineError, match="boom"):
+        offline.synth_wav("Xin chào", 3)
+
+
+def test_offline_extract_blocks_unsafe_archives(piper_env, tmp_path):
+    import io
+    import tarfile
+    import zipfile
+    offline = piper_env
+    evil = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil, "w") as z:
+        z.writestr("../escape.txt", "x")
+    with pytest.raises(offline.OfflineError):
+        offline._extract(str(evil), str(tmp_path / "out1"))
+    assert not (tmp_path / "escape.txt").exists()
+
+    link = tmp_path / "link.tgz"
+    with tarfile.open(link, "w:gz") as t:
+        info = tarfile.TarInfo("piper/x.so")
+        info.type, info.linkname = tarfile.SYMTYPE, "../../etc/passwd"
+        t.addfile(info)
+    with pytest.raises(offline.OfflineError):
+        offline._extract(str(link), str(tmp_path / "out2"))
+
+    good = tmp_path / "good.tgz"
+    with tarfile.open(good, "w:gz") as t:
+        data = b"hello"
+        info = tarfile.TarInfo("a/b.txt")
+        info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
+        sym = tarfile.TarInfo("a/c.txt")
+        sym.type, sym.linkname = tarfile.SYMTYPE, "b.txt"  # liên kết nội bộ (libx.so -> libx.so.1) vẫn cho phép
+        t.addfile(sym)
+    offline._extract(str(good), str(tmp_path / "out3"))
+    assert (tmp_path / "out3" / "a" / "c.txt").read_text() == "hello"
+
+
+def test_offline_install_and_uninstall(piper_env, tmp_path, monkeypatch):
+    import io
+    import tarfile
+    offline = piper_env
+    model_tgz, piper_tgz = tmp_path / "m.tgz", tmp_path / "p.tgz"
+    for path, files in ((model_tgz, {offline.MODEL_NAME: b"onnx", offline.MODEL_NAME + ".json": b"{}"}),
+                        (piper_tgz, {"piper/piper": b"#!/bin/sh\n"})):
+        with tarfile.open(path, "w:gz") as t:
+            for name, data in files.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                t.addfile(info, io.BytesIO(data))
+
+    def fake_download(url, dest, lo, hi, progress, cancel, min_bytes):
+        import shutil
+        shutil.copy(model_tgz if url == offline.MODEL_URL else piper_tgz, dest)
+        progress(hi, "tải")
+    monkeypatch.setattr(offline, "_download", fake_download)
+    calls = []
+    monkeypatch.setattr(offline, "_run_piper", lambda exe, model, text, sid: calls.append((exe, sid)) or b"RIFF")
+    steps = []
+    st = offline.install(lambda f, m: steps.append(f))
+    assert st["installed"] and steps[-1] == 1.0 and calls and calls[0][1] == offline.SPEAKERS[0][0]
+    assert not os.path.exists(offline.base_dir() + ".partial")
+    assert not offline.uninstall()["installed"]
+
+    # kiểm tra đọc thử hỏng -> không để lại bản cài dở
+    def broken(*a):
+        raise offline.OfflineError("hỏng")
+    monkeypatch.setattr(offline, "_run_piper", broken)
+    with pytest.raises(offline.OfflineError):
+        offline.install()
+    assert not offline.installed() and not os.path.exists(offline.base_dir() + ".partial")
+
+
+def test_offline_install_cancel(piper_env, monkeypatch):
+    import threading
+    from minkvoice.audio import Cancelled
+    offline = piper_env
+    ev = threading.Event()
+    ev.set()
+    monkeypatch.setattr(offline, "_download", lambda *a: (_ for _ in ()).throw(Cancelled()))
+    with pytest.raises(Cancelled):
+        offline.install(cancel=ev)
+    assert not os.path.exists(offline.base_dir() + ".partial")

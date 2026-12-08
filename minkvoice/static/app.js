@@ -93,6 +93,7 @@ function vtags(v) {
   return [v.gender === 'nu' ? 'Nữ' : 'Nam', AGES[v.age], REGIONS[v.region]]
     .filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('') +
     (v.tier === 'key' ? `<span class="tag key">${v.locked ? 'Cần API key' : 'Cao cấp'}</span>` : '') +
+    (v.service === 'offline' && v.locked ? `<span class="tag key">Cần tải về</span>` : '') +
     v.tags.map(t => `<span class="tag key">${t}</span>`).join('');
 }
 /* tham số gửi lên máy chủ: giọng gốc + chỉnh của giọng nhân vật + chỉnh của người dùng */
@@ -212,7 +213,7 @@ const FILTERS = [
   ['gender', 'Giới tính', [['', 'Tất cả'], ['nu', 'Nữ'], ['nam', 'Nam']]],
   ['age', 'Độ tuổi', [['', 'Tất cả'], ['tre_em', 'Trẻ em'], ['thanh_nien', 'Thanh niên'], ['trung_nien', 'Trung niên'], ['cao_tuoi', 'Cao tuổi']]],
   ['region', 'Vùng miền', [['', 'Tất cả'], ['bac', 'Bắc'], ['trung', 'Trung'], ['nam', 'Nam'], ['khac', 'Nước ngoài']]],
-  ['tier', 'Nguồn', [['', 'Tất cả'], ['free', 'Miễn phí'], ['key', 'Cao cấp (API key)']]],
+  ['tier', 'Nguồn', [['', 'Tất cả'], ['free', 'Miễn phí'], ['key', 'Cao cấp (API key)'], ['offline', 'Offline']]],
 ];
 function openLib(target = 'main') {
   lib.target = target;
@@ -256,7 +257,8 @@ function renderLib() {
       <div>${vtags(v)}</div>
       <div class="desc">${escapeHtml(v.desc)}</div>
       <div class="act">${v.locked
-        ? `<button data-a="key">${icon('key')} Nhập API key</button>`
+        ? (v.service === 'offline' ? `<button data-a="offline">${icon('download')} Tải giọng offline</button>`
+          : `<button data-a="key">${icon('key')} Nhập API key</button>`)
         : `<button data-a="play" title="Nghe thử">${icon('play')}</button>`}
         <button data-a="fav" class="fav ${fav ? 'on' : ''}" title="Yêu thích">${icon('star')}</button>
         ${v.locked ? '' : `<button data-a="use" class="use primary">${icon('check')} Chọn</button>`}</div></div>`;
@@ -270,6 +272,7 @@ function renderLib() {
       if (a === 'use') pickVoice(id);
       else if (a === 'fav') { favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; store.set('favs', favs); renderLib(); }
       else if (a === 'play') previewVoice(id, b);
+      else if (a === 'offline') { closeLib(); showTab('look'); $('#offline-card').scrollIntoView({ block: 'center' }); }
       else if (a === 'key') { closeLib(); showTab('look'); const inp = $(`#key-${VMAP[id].service}`); if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); } }
     });
     card.ondblclick = () => { if (!VMAP[id].locked) pickVoice(id); };
@@ -304,6 +307,31 @@ async function previewVoice(id, btn) {
 }
 
 /* ---------------- API key ---------------- */
+/* ---------------- giọng offline ---------------- */
+async function loadOffline() {
+  const st = await api('/api/offline');
+  const state = $('#offline-state');
+  const inst = $('#offline-install');
+  state.innerHTML = !st.supported ? escapeHtml(st.message)
+    : st.installed ? `<span class="ok">${icon('check')} Đã cài (${st.voices} giọng, ${st.size_mb} MB trên ổ đĩa)</span>`
+    : 'Chưa cài.';
+  inst.classList.toggle('hidden', !st.supported || st.installed);
+  $('#offline-remove').classList.toggle('hidden', !st.installed);
+}
+$('#offline-install').onclick = async () => {
+  try {
+    await runTask('/api/offline/install', { method: 'POST' }, 'Đang tải giọng offline…');
+    toast('Đã cài giọng offline! Chọn trong thư viện giọng → Nguồn → Offline.', true);
+    await loadOffline();
+    await loadVoices();
+  } catch (e) { toast(e.message); }
+};
+$('#offline-remove').onclick = async () => {
+  if (!confirm('Gỡ giọng offline khỏi máy? Có thể tải lại bất cứ lúc nào.')) return;
+  try { await api('/api/offline', { method: 'DELETE' }); await loadOffline(); await loadVoices(); toast('Đã gỡ giọng offline.', true); }
+  catch (e) { toast(e.message); }
+};
+
 async function loadKeys() {
   const { services } = await api('/api/keys');
   $('#keys-list').innerHTML = Object.entries(services).map(([id, s]) => `
@@ -1053,3 +1081,4 @@ renderDict();
 updateDubBar();
 loadVoices().catch(e => toast('Không tải được danh sách giọng: ' + e.message));
 loadKeys().catch(() => {});
+loadOffline().catch(() => {});

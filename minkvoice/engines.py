@@ -3,6 +3,7 @@
 - edge   : Giọng neural của Microsoft Edge (miễn phí, chất lượng cao, cần Internet)
 - google : Google Translate TTS qua gTTS (dự phòng, cần Internet)
 - espeak : eSpeak NG (offline, giọng máy) nếu máy có cài espeak-ng
+- piper  : giọng offline Piper (tải về một lần trong Cài đặt, xem offline.py)
 - demo   : âm báo giả lập, chỉ bật khi MINKVOICE_FAKE=1 (để thử app không cần mạng)
 """
 
@@ -164,6 +165,17 @@ def _demo_sync(text: str, voice: Voice) -> SynthResult:
     return SynthResult(wav, timings, needs_post=False)
 
 
+def _piper_sync(text: str, voice: Voice) -> SynthResult:
+    from . import offline
+
+    try:
+        speaker = int(voice.voice)
+    except ValueError as exc:
+        raise TTSFatal("Giọng offline không hợp lệ, hãy chọn lại trong thư viện giọng.") from exc
+    # tốc độ / cao độ chỉnh bằng ffmpeg sau (như các engine cloud)
+    return SynthResult(offline.synth_wav(text, speaker), [], needs_post=True)
+
+
 CLOUD_ENGINES = {"gcloud": ("google", "Google Cloud"), "fpt": ("fpt", "FPT.AI"), "eleven": ("elevenlabs", "ElevenLabs")}
 
 
@@ -214,6 +226,8 @@ async def _synthesize_once(text: str, voice: Voice) -> SynthResult:
         return await asyncio.to_thread(_google_sync, text, voice)
     if voice.engine == "espeak":
         return await asyncio.to_thread(_espeak_sync, text, voice)
+    if voice.engine == "piper":
+        return await asyncio.to_thread(_piper_sync, text, voice)
     if voice.engine == "demo":
         return await asyncio.to_thread(_demo_sync, text, voice)
     if voice.engine in CLOUD_ENGINES:

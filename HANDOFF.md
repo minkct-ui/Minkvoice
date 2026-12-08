@@ -1,13 +1,14 @@
-# MinkVoice — ghi chú bàn giao (v1.3.0)
+# MinkVoice — ghi chú bàn giao (v1.4.0)
 
 Tài liệu này để người (hoặc phiên Claude) làm tiếp nắm nhanh: đang ở đâu, còn thiếu gì, đã biết gì.
 
 ## Hiện trạng
 
-Đã xong và có kiểm thử (`python -m pytest -q` → 38 đạt; `MinkVoice.exe --selftest` → 15/15 trên Wine):
+Đã xong và có kiểm thử (`python -m pytest -q` → 43 đạt; `MinkVoice.exe --selftest` → 16/16 trên Wine):
 - Thư viện ~96 giọng (44 miễn phí), 29 giọng nhân vật, 17 hiệu ứng giọng (`voices.py`, `audio.py`).
 - Giọng cao cấp qua API key: Google Cloud, FPT.AI, ElevenLabs (`cloud.py`, `config.py`).
 - Lồng tiếng theo SRT/VTT, nhập .txt/.docx/.srt/.vtt, cân âm lượng -16 LUFS.
+- Giọng offline Piper (`offline.py`).
 - Tạo hàng loạt (`pipeline.generate_batch`, `POST /api/batch`, tab "Hàng loạt").
 - 11 chủ đề, mỗi chủ đề có bộ icon SVG riêng (`static/icons.js`, `static/themes.css`).
 
@@ -18,31 +19,23 @@ Tài liệu này để người (hoặc phiên Claude) làm tiếp nắm nhanh: 
   (header FPT hiện gửi cả `api-key` và `api_key`; danh sách giọng Google dự phòng trong `voices.GCP_FALLBACK`).
 - Bản Windows mới chỉ chạy thử dưới Wine, chưa thử trên Windows thật (SmartScreen sẽ cảnh báo vì chưa ký số).
 
-## Việc dang dở: giọng offline bằng Piper
+## Giọng offline (Piper) — đã xong ở v1.4.0
 
-Mục tiêu: thêm engine `piper` để có giọng tiếng Việt chạy không cần mạng, nhiều "người đọc" (nam/nữ/tuổi khác nhau).
-Đã xác minh (HTTP 200, tải được):
-
-- Mô hình: `https://github.com/rhasspy/piper/releases/download/v0.0.2/voice-vi-vivos-x-low.tar.gz` (~25 MB)
-  gồm `vi-vivos-x-low.onnx` (~28 MB), `.onnx.json`, `MODEL_CARD`. 16 kHz, `espeak.voice = "vi"`,
-  **65 người đọc** (`speaker_id_map`: VIVOSSPK01…46, VIVOSDEV01…19 → id 0…64).
-- Chương trình chạy Windows: `https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip`
-  (~22 MB; `piper.exe` + `espeak-ng-data` + DLL). Bản Linux: `piper_linux_x86_64.tar.gz` cùng thư mục.
-- Cách gọi dòng lệnh (theo tài liệu Piper, **chưa chạy thử được**): văn bản qua stdin,
-  `piper -m <model>.onnx -c <model>.onnx.json -s <speaker_id> -f out.wav`
-  (hoặc `--json-input` với `{"text":…, "speaker_id":…, "output_file":…}` để đọc nhiều câu một tiến trình).
-- Python: `piper-tts==1.3.0` có trên PyPI (wheel cho win_amd64 và manylinux), nhưng không cần nếu dùng `piper.exe`.
-- **Chất lượng thấp** (bản x_low, dựng từ dữ liệu VIVOS): kém hơn Hoài My/Nam Minh và FPT.AI. Chỉ nên là lựa chọn
-  dự phòng khi mất mạng / cần nhiều giọng.
-- **Chưa biết giới tính/tuổi của 65 người đọc.** Cần nghe thử từng id rồi gắn nhãn trong `voices.py`
-  (hoặc để nhãn "Giọng offline #n" và cho lọc theo "Offline"). `AGE`/`REGION` trong `voices.py` đã có sẵn khóa dùng chung.
-
-Gợi ý triển khai (theo mẫu các engine hiện có):
-1. `engines.py`: thêm engine `piper` (chạy `piper.exe` bằng `subprocess`, đọc WAV, trả PCM; `needs_post=True` để tốc độ/cao độ xử lý bằng ffmpeg như engine cloud).
-2. `paths.py`/`config.py`: thư mục `DATA_DIR/models/piper`; endpoint `POST /api/offline/install` tải + giải nén (có tiến độ qua `tasks.py`, kiểm tra dung lượng, không bundle vào exe để bản cài vẫn ~58 MB).
-3. `voices.py`: thêm nhóm `tier="offline"` (trường `tier` đã hỗ trợ giá trị này) — hiện ẩn/khoá cho tới khi cài.
-4. Giao diện: nút "Tải giọng offline" ở Cài đặt (cạnh khung API key); thẻ giọng offline trong thư viện.
-5. Kiểm thử: giả lập `subprocess` trong `tests/test_core.py`; thử thật `piper` trên Linux/Windows.
+- `offline.py`: tải chương trình `piper` + mô hình `vi-vivos-x-low` từ GitHub releases của rhasspy/piper (≈48 MB) vào
+  `<dữ liệu>/models/piper`, giải nén an toàn (chặn zip-slip / symlink lạ), đọc thử một câu rồi mới thay bản cài,
+  huỷ được giữa chừng. Windows 64-bit và Linux x86_64 (các nền tảng khác báo "chưa hỗ trợ").
+- `engines.py`: engine `piper` (gọi `piper -m … -s <id> -f out.wav -q`, văn bản qua stdin, gộp xuống dòng vì Piper coi mỗi
+  dòng là một câu); tốc độ / cao độ / hiệu ứng áp bằng ffmpeg như engine cloud. Tối đa 2 tiến trình Piper cùng lúc,
+  ưu tiên thấp, không hiện cửa sổ đen trên Windows.
+- `voices.py`: 24 giọng (12 nam, 12 nữ) khoá cho tới khi cài. Mô hình có 65 người đọc; đã đo cao độ từng người
+  (nam 106–190 Hz, nữ 229–320 Hz, hai nhóm tách hẳn nhau) và chọn 12 người mỗi giới có nhiễu nền thấp nhất
+  (danh sách `offline.SPEAKERS`). Nhãn "trầm / vừa / cao" theo cao độ. Chưa phân biệt được độ tuổi → đặt chung "thanh niên".
+- API: `GET /api/offline`, `POST /api/offline/install` (tác vụ nền có tiến độ), `DELETE /api/offline`.
+- Giao diện: thẻ "Giọng offline" trong Cài đặt; bộ lọc Nguồn → Offline; thẻ giọng bị khoá có nút "Tải giọng offline".
+- Đã thử thật: tải + cài + đọc trên Linux (4 giây), `piper.exe` Windows chạy trong bản exe dưới Wine (selftest 16/16).
+- Chất lượng thấp hơn Hoài My / Nam Minh / giọng cao cấp (mô hình x_low). Nếu muốn tốt hơn: thử mô hình Piper tiếng Việt khác
+  (ví dụ `vi_VN-vais1000-medium` trên Hugging Face — hộp cát dựng app không truy cập được Hugging Face nên chưa thử).
+- Chưa nghe thử bằng tai (chỉ kiểm tra độ dài, cao độ, độ ồn): nên nghe từng giọng và chỉnh nhãn nếu cần.
 
 ## Ý tưởng còn lại
 

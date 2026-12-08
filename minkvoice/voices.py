@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 
-from . import cloud, config
+from . import cloud, config, offline
 from .audio import FX
 from .engines import ESPEAK_VOICES, available_engines
 
@@ -202,6 +202,29 @@ def _eleven_entry(v: dict) -> dict:
               desc=("Giọng của bạn · " if mine else "") + (desc or "Giọng ElevenLabs đọc tiếng Việt"))
 
 
+G_OFFLINE = "Giọng offline (không cần Internet — tải 50 MB một lần)"
+
+
+def _offline_voices() -> list[dict]:
+    """24 giọng Piper (12 nam, 12 nữ). Khoá cho tới khi người dùng tải về trong Cài đặt."""
+    if not offline.build():
+        return []
+    ready = offline.installed()
+    out = []
+    for gender in ("nam", "nu"):
+        group = [s for s in offline.SPEAKERS if s[1] == gender]
+        n = len(group)
+        for i, (sid, _g, _f0) in enumerate(group):
+            tone = "trầm" if i < n // 3 else ("vừa" if i < 2 * n // 3 else "cao")
+            e = _v(f"piper|{sid}", f"{'Nam' if gender == 'nam' else 'Nữ'} offline {i + 1} · {tone}", "piper", str(sid),
+                   gender, "thanh_nien", "bac", group=G_OFFLINE, stars=2, tier="offline", service="offline",
+                   desc="Chạy ngay trên máy bạn, không cần mạng. Chất lượng vừa phải — hợp khi mất mạng hoặc cần nhiều giọng khác nhau",
+                   tags=["offline"])
+            e["locked"] = not ready
+            out.append(e)
+    return out
+
+
 def catalog() -> list[dict]:
     engines = {e["id"] for e in available_engines()}
     out = [dict(v) for v in FREE_VOICES if v["engine"] in engines]
@@ -230,6 +253,8 @@ def catalog() -> list[dict]:
                desc="Hàng nghìn giọng (già, trẻ, trẻ em) + giọng nhân bản của bạn — nhập API key để tải danh sách")
         e["locked"] = True
         out.append(e)
+
+    out += _offline_voices()
 
     if "espeak" in engines:
         out += [_v(f"espeak|{x['id']}", x["name"], "espeak", x["id"], "nam", "thanh_nien", group="Offline",

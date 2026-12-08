@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, cloud, config, importer, pipeline, tasks
+from . import __version__, cloud, config, importer, offline, pipeline, tasks
 from . import voices as voice_catalog
 from .audio import FFmpegError, video_encoder
 from .engines import TTSError, available_engines
@@ -162,6 +162,29 @@ def set_key(body: KeyIn):
         return {"ok": True, "message": msg}
     except cloud.CloudError as exc:
         return {"ok": False, "message": f"Đã lưu, nhưng kiểm tra chưa được: {exc}"}
+
+
+@app.get("/api/offline")
+def offline_status():
+    return offline.status()
+
+
+@app.post("/api/offline/install")
+async def offline_install():
+    if offline.installed():
+        return JSONResponse({"error": "Giọng offline đã được cài rồi."}, status_code=400)
+
+    async def work(task: tasks.Task):
+        def progress(frac: float, msg: str) -> None:
+            task.progress, task.message = frac, msg
+        return await asyncio.to_thread(offline.install, progress, task.cancel)
+
+    return {"task_id": tasks.start("offline", work).id}
+
+
+@app.delete("/api/offline")
+def offline_remove():
+    return offline.uninstall()
 
 
 @app.post("/api/import")
