@@ -350,12 +350,13 @@ Cảm ơn quý vị đã theo dõi. Hẹn gặp lại trong bản tin tiếp the
 Nhưng món quà ấy nhanh chóng biến thành lời nguyền, khi anh nghe thấy một âm mưu có thể thay đổi cả thành phố...
 
 Hãy cùng mình tóm tắt bộ phim này chỉ trong 5 phút nhé!`,
-  'Hội thoại 2 người': `Nữ: Anh ơi, cuối tuần này mình đi đâu chơi nhỉ?
-Nam: Hay là mình lên Đà Lạt đi em, nghe nói đang mùa hoa dã quỳ đó.
-Nữ: Ý hay đó! Nhưng mà đi xe khách hay máy bay hả anh?
-Nam: Đi máy bay cho nhanh, khoảng 1 tiếng là tới rồi.
-[ngắt 1s]
-Người dẫn: Và thế là chuyến đi Đà Lạt bắt đầu...`,
+  'Hội thoại gia đình (nhiều giọng)': `Người dẫn: Chiều chủ nhật, cả nhà quây quần bên mâm cơm.
+Bé: Ông ơi, hồi xưa ông đi học có xa không ạ?
+Ông: Xa lắm cháu ạ. Ngày ấy ông phải đi bộ hơn 5km, qua cả một con sông.
+Nữ: Thế nên con phải chăm học, đừng phụ công ông nhé!
+Nam: Cuối tuần này cả nhà mình về quê thăm ngôi trường cũ của ông đi.
+[ngắt 0.7s]
+Bé: Yeah! Con đi, con đi!`,
   'Kể chuyện / audio truyện': `Ngày xửa ngày xưa, ở một làng nhỏ ven sông, có một cô bé tên là Mai.
 
 Mỗi sáng, Mai đều dậy từ lúc 5h để giúp mẹ ra chợ bán rau. [ngắt 0.7s] Một hôm, trên đường đi, cô bé nhặt được một chiếc hộp gỗ nhỏ, bên trong phát ra ánh sáng lấp lánh...`,
@@ -374,7 +375,7 @@ $('#template').onchange = e => {
   const ta = $('#text');
   if (ta.value.trim() && !confirm('Thay văn bản hiện tại bằng mẫu?')) { e.target.value = ''; return; }
   ta.value = TEMPLATES[k];
-  if (k === 'Hội thoại 2 người') { $('#dialogue').checked = true; $('#dialogue').dispatchEvent(new Event('change')); }
+  if (k.startsWith('Hội thoại')) { $('#dialogue').checked = true; $('#dialogue').dispatchEvent(new Event('change')); }
   e.target.value = '';
   updateStats();
 };

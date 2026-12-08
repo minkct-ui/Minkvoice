@@ -8,8 +8,8 @@ hoặc **lồng tiếng theo file phụ đề SRT**.
 
 | | |
 |---|---|
-| 🎧 **Thư viện ~90 giọng** | Lọc theo **nam / nữ**, **trẻ em / thanh niên / trung niên / cao tuổi**, **Bắc / Trung / Nam**, miễn phí hay cao cấp; tìm kiếm, ★ yêu thích, nghe thử ngay trên thẻ giọng. |
-| 🆓 **37 giọng miễn phí** | Hoài My, Nam Minh (Microsoft Edge neural, đọc tiếng Việt tốt nhất trong nhóm miễn phí), **22 giọng nhân vật** dựng từ hai giọng này: bé gái, bé trai, thiếu nữ, MC nam/nữ, cô giáo, người mẹ, chú trung niên, người kể chuyện, ông cụ, bà cụ, loa phường, radio, điện thoại, robot, sóc chuột, quái vật, kể chuyện ma, thì thầm… cùng 12 giọng đa ngôn ngữ (vai người nước ngoài) và Google Dịch dự phòng. |
+| 🎧 **Thư viện ~95 giọng** | Lọc theo **nam / nữ**, **trẻ em / thanh niên / trung niên / cao tuổi**, **Bắc / Trung / Nam**, miễn phí hay cao cấp; tìm kiếm, ★ yêu thích, nghe thử ngay trên thẻ giọng. |
+| 🆓 **44 giọng miễn phí** | Hoài My, Nam Minh (Microsoft Edge neural, đọc tiếng Việt tốt nhất trong nhóm miễn phí), **29 giọng nhân vật** dựng từ hai giọng này: em bé, bé gái, bé trai, cậu bé, nữ sinh, thiếu nữ, MC nam/nữ, cô giáo, người mẹ, chú trung niên, người kể chuyện, ông cụ, cụ ông, bà cụ, bà ngoại, chị bán hàng livestream, chuyên gia, loa phường, radio, điện thoại, robot, sóc chuột, quái vật, kể chuyện ma, thì thầm… cùng 12 giọng đa ngôn ngữ (vai người nước ngoài) và Google Dịch dự phòng. |
 | 💎 **Giọng cao cấp (tuỳ chọn, cần API key của bạn)** | **FPT.AI**: 9 giọng bản xứ 3 miền (Ban Mai, Lê Minh, Mỹ An, Gia Huy, Lan Nhi, Minh Quang…). **Google Cloud**: ~40 giọng vi-VN (Chirp 3 HD, Neural2, WaveNet). **ElevenLabs**: kho giọng lớn và giọng nhân bản của riêng bạn. Danh sách giọng tự tải khi nhập key. |
 | 🪄 **Hiệu ứng giọng** | 16 hiệu ứng (trẻ em, người già, trầm ấm, phát thanh viên, radio, điện thoại, loa phường, hội trường, hang động, robot, thì thầm…) áp được cho **mọi** giọng, kể cả giọng cao cấp. Không làm lệch phụ đề. |
 | 🎚️ **Chỉnh giọng** | Tốc độ, cao độ, âm lượng; nghe thử. |

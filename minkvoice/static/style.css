@@ -325,3 +325,6 @@ kbd { display: inline-block; padding: 1px 6px; border-radius: 5px; border: 1px s
 .keyrow code { word-break: break-all; }
 .avatar.nu { --ic-fill: #ff7eb6; --ic-fill-op: .55; background: color-mix(in srgb, #ff7eb6 15%, var(--panel-2)); }
 .avatar.nam { --ic-fill: #5aa1ff; --ic-fill-op: .55; background: color-mix(in srgb, #5aa1ff 15%, var(--panel-2)); }
+.result-info { flex: 1 1 260px; min-width: 260px; }
+.result-head > .row { flex: 1 1 100%; }
+.keyrow button { white-space: nowrap; flex: none; }
