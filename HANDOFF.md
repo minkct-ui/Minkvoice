@@ -60,19 +60,34 @@ Zalo AI / Viettel AI chưa thêm vì chưa đọc được tài liệu API.
 - Tự kiểm tra: `MinkVoice.exe --selftest`. Chạy thử không cần mạng: `MINKVOICE_FAKE=1 python -m minkvoice`.
 - Chạy exe bằng Wine để thử: dùng Wine 64-bit cho app; cần `wine32:i386` mới chạy được các chương trình 32-bit như bộ cài NSIS/Inno.
 
-## Bản build (Releases) — để mọi tài khoản đều lấy được bản mới nhất
+## Bản build mới nhất — nhánh `builds`
 
-Bản Windows đã build **không nằm trong git** (quá nặng); chúng nằm ở **GitHub Releases** của repo `minkct-ui/Minkvoice`,
-mỗi phiên bản một Release (tag `v<phiên bản>`, ví dụ `v1.4.0`) gồm:
+Bản Windows đã build **không nằm trên `main`** (quá nặng, sẽ làm mọi phiên clone chậm). Chúng nằm ở nhánh riêng **`builds`**
+(chỉ có 1 commit, mỗi lần có bản mới thì **ghi đè** bằng bản mới nhất — nên nhánh này luôn nhẹ và luôn là bản gần nhất):
 - `MinkVoice-<phiên bản>-Setup.exe` — bộ cài (khuyên dùng);
 - `MinkVoice-<phiên bản>-windows-portable.zip` — bản giải nén là chạy;
-- `MinkVoice-<phiên bản>-windows-ca-hai.zip` — gói gộp cả hai kèm hướng dẫn ngắn (để chủ dự án tải một lần).
+- `HUONG-DAN.txt` — hướng dẫn cho người dùng; `LATEST.txt` — phiên bản, commit nguồn, SHA-256.
 
-Xem / tải trong phiên Claude: `gh api repos/minkct-ui/Minkvoice/releases --jq '.[] | .tag_name, (.assets[] | .name)'` rồi
-`gh release download v1.4.0 -R minkct-ui/Minkvoice -D /tmp/dl` (nếu `gh release` bị chặn, tải bằng `gh api` theo `assets[].url` với `-H "Accept: application/octet-stream"`).
-Phát hành bản mới: `gh api -X POST repos/minkct-ui/Minkvoice/releases -f tag_name=v1.5.0 -f target_commitish=main -f name=... -F draft=true`,
-sau đó tải file lên `uploads.github.com/repos/minkct-ui/Minkvoice/releases/<id>/assets?name=<tên file>` (header `Content-Type: application/octet-stream`).
-Release đang để dạng **bản nháp (draft)**: chỉ người có quyền ghi vào repo mới thấy; chủ dự án bấm *Publish release* trên GitHub nếu muốn công khai.
+(GitHub Releases không dùng được trong phiên cloud: API trả 403 "not permitted for this session type"; đổi nhánh mặc định cũng bị chặn.)
+
+**Lấy bản build trong một phiên mới:**
+`git fetch origin builds --depth 1 && mkdir -p /tmp/builds && git archive FETCH_HEAD | tar -x -C /tmp/builds`
+rồi gửi cho chủ dự án bằng công cụ gửi file; chủ dự án cần cả hai bản trong một file zip thì gộp `Setup.exe` + `portable.zip` + `HUONG-DAN.txt`
+(zip kiểu STORED, ~103 MB — quá 100 MB nên **không** đưa file gộp lên git, chỉ gửi trực tiếp).
+
+**Cập nhật nhánh `builds` sau khi build bản mới** (không cần checkout, dùng lệnh nền của git):
+```
+IDX=$(mktemp -u); export GIT_INDEX_FILE=$IDX
+for f in MinkVoice-X-Setup.exe MinkVoice-X-windows-portable.zip HUONG-DAN.txt LATEST.txt; do
+  git update-index --add --cacheinfo 100644,$(git hash-object -w "$f"),"$f"; done
+TREE=$(git write-tree); unset GIT_INDEX_FILE
+C=$(git commit-tree "$TREE" -m "Bản build X"); git push --force origin "$C:refs/heads/builds"
+```
+Mỗi file phải nhỏ hơn 100 MB (giới hạn GitHub; trên 50 MB chỉ bị cảnh báo).
+
+**Nhánh mặc định trên GitHub:** hiện vẫn là `ccr-142925c4-ml43nq` (phiên cloud không đổi được). Cho tới khi chủ dự án đổi sang `main`
+(Settings → Branches → Default branch), **luôn đẩy cùng một commit lên cả `main` và `ccr-142925c4-ml43nq`** để phiên mới ở tài khoản nào cũng
+nhận đúng bản mới nhất dù clone nhánh mặc định.
 
 ## Dựng môi trường build trong hộp cát Linux (không có máy Windows)
 
@@ -91,7 +106,7 @@ Cách đã dùng để build + thử `MinkVoice.exe` ngay trong phiên Claude cl
 ## Hướng dẫn nhanh cho chủ dự án (mỗi tài khoản)
 
 Mở Claude, chọn repo **MinkVoice** → Claude tự đọc `CLAUDE.md` và `HANDOFF.md`, thấy ngay mình đang ở đâu. Chỉ cần nói "làm tiếp".
-Cuối mỗi phiên Claude tự cập nhật `HANDOFF.md`, đẩy lên `main` và (nếu có bản mới) đưa lên Releases, nên phiên sau ở tài khoản khác lấy được đủ.
+Cuối mỗi phiên Claude tự cập nhật `HANDOFF.md`, đẩy lên `main` (và nhánh mặc định) và (nếu có bản mới) cập nhật nhánh `builds`, nên phiên sau ở tài khoản khác lấy được đủ.
 
 ## Lưu ý khi làm tiếp
 
