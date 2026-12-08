@@ -47,10 +47,18 @@ Zalo AI / Viettel AI chưa thêm vì chưa đọc được tài liệu API.
 
 - Spec: `packaging/MinkVoice.spec` (PyInstaller, onedir). Trên Windows: `pip install -r requirements.txt pyinstaller`
   rồi `pyinstaller packaging/MinkVoice.spec`.
-- Bản portable = thư mục `dist/MinkVoice` + thư mục `ffmpeg/` (ffmpeg.exe bản Windows + `README-ffmpeg.txt` ghi chú GPL)
-  + file `portable.txt` (đánh dấu lưu dữ liệu cạnh exe). Nén zip thành `MinkVoice-<phiên bản>-windows-portable.zip` (~58 MB).
+- Gắn thư mục `ffmpeg/` (ffmpeg.exe bản Windows + `README-ffmpeg.txt` ghi chú GPL) vào `dist/MinkVoice`.
+- **Bộ cài** `MinkVoice-<phiên bản>-Setup.exe`: `packaging/build-installer.sh dist/MinkVoice <thư mục xuất>`
+  (NSIS, `packaging/installer.nsi`; chạy được trên Linux: `apt install nsis`). Cài theo người dùng, không cần Admin,
+  Start Menu + Desktop (tuỳ chọn), mục gỡ cài đặt trong Settings → Apps, nâng cấp cài đè, gỡ hỏi có xoá dữ liệu không.
+  Đã chạy thử thật bằng Wine 32-bit (`apt install wine32:i386`): cài im lặng `Setup.exe /S /D=C:\Test\MinkVoice`, app đã cài chạy
+  selftest 16/16, cài đè dọn file cũ, gỡ `/S` xoá shortcut + registry và giữ dữ liệu. Chưa thử trên Windows thật.
+  `packaging/installer.iss` (Inno Setup) là bản song song dùng trong workflow GitHub Actions — nhớ cập nhật cả hai khi đổi hành vi bộ cài.
+- **Bản portable**: thư mục `dist/MinkVoice` + file `portable.txt` (đánh dấu lưu dữ liệu cạnh exe), nén zip (~58 MB).
+  Bộ cài **không** chứa `portable.txt`.
 - Workflow `.github/workflows/windows.yml` tự build khi đẩy mã (trước đó từng bị chặn vì tài khoản GitHub chưa thanh toán).
 - Tự kiểm tra: `MinkVoice.exe --selftest`. Chạy thử không cần mạng: `MINKVOICE_FAKE=1 python -m minkvoice`.
+- Chạy exe bằng Wine để thử: dùng Wine 64-bit cho app; cần `wine32:i386` mới chạy được các chương trình 32-bit như bộ cài NSIS/Inno.
 
 ## Lưu ý khi làm tiếp
 

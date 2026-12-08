@@ -30,15 +30,22 @@ hoặc **lồng tiếng theo file phụ đề SRT**.
 
 ## Cài đặt trên Windows
 
-**Cách 1 — bản đóng gói sẵn (khuyên dùng):** giải nén `MinkVoice-windows-portable.zip`, bấm đúp `MinkVoice.exe`.
-Không cần cài Python hay ffmpeg (đã kèm). Lần đầu Windows SmartScreen có thể cảnh báo vì phần mềm chưa ký số:
-bấm *More info → Run anyway*. Bản portable lưu dữ liệu ngay trong thư mục `data/` cạnh exe; xoá file `portable.txt`
-để lưu vào `%LOCALAPPDATA%\MinkVoice`. Trong tab *Cài đặt* có nút tạo lối tắt ngoài Desktop.
+**Cách 1 — bộ cài `MinkVoice-<phiên bản>-Setup.exe` (khuyên dùng):** bấm đúp, chọn thư mục (mặc định
+`%LOCALAPPDATA%\Programs\MinkVoice`, **không cần quyền Admin**), tuỳ chọn biểu tượng ngoài Desktop. Có lối tắt trong Start Menu và mục
+gỡ cài đặt trong *Settings → Apps*; nâng cấp chỉ cần chạy bộ cài mới (dữ liệu, lịch sử, API key giữ nguyên). Khi gỡ, bộ gỡ hỏi có xoá luôn
+dữ liệu (`%LOCALAPPDATA%\MinkVoice`) hay không, mặc định giữ lại.
 
-**Cách 2 — tự đóng gói:** đẩy mã lên GitHub, workflow `.github/workflows/windows.yml` tự build exe + bản cài đặt (Inno Setup).
-Hoặc trên máy Windows: `pip install -r requirements.txt pyinstaller` rồi `pyinstaller packaging/MinkVoice.spec`.
+**Cách 2 — bản portable `MinkVoice-<phiên bản>-windows-portable.zip`:** giải nén, bấm đúp `MinkVoice.exe`, không cài gì vào máy
+(hợp để mang theo USB). Dữ liệu lưu ngay trong thư mục `data/` cạnh exe; xoá file `portable.txt` để lưu vào `%LOCALAPPDATA%\MinkVoice`.
 
-**Cách 3 — chạy từ mã nguồn:** cài Python 3.10+ và ffmpeg (`winget install ffmpeg`), bấm đúp `run.bat`.
+Cả hai bản đều kèm sẵn ffmpeg, không cần cài Python. Lần đầu Windows SmartScreen có thể cảnh báo vì phần mềm chưa ký số:
+bấm *More info → Run anyway*. Trong tab *Cài đặt* có nút tạo lối tắt ngoài Desktop.
+
+**Tự đóng gói:** trên máy Windows `pip install -r requirements.txt pyinstaller` rồi `pyinstaller packaging/MinkVoice.spec`
+(gắn thư mục `ffmpeg/` vào `dist/MinkVoice`). Bộ cài: `packaging/build-installer.sh dist/MinkVoice dist` (cần NSIS, chạy được cả trên
+Linux: `sudo apt install nsis`) hoặc `packaging/installer.iss` (Inno Setup, dùng trong workflow GitHub Actions `.github/workflows/windows.yml`).
+
+**Chạy từ mã nguồn:** cài Python 3.10+ và ffmpeg (`winget install ffmpeg`), bấm đúp `run.bat`.
 
 Cần Internet cho giọng Edge/Google/cao cấp. Không có mạng vẫn dùng được ghép video, video từ ảnh, lịch sử.
 
