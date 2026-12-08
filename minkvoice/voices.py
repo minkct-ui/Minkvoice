@@ -206,11 +206,17 @@ G_OFFLINE = "Giọng offline (không cần Internet — tải 50 MB một lần)
 
 
 def _offline_voices() -> list[dict]:
-    """24 giọng Piper (12 nam, 12 nữ). Khoá cho tới khi người dùng tải về trong Cài đặt."""
+    """Giọng Piper: 1 giọng nữ HD (gói tải thêm) + 24 giọng cơ bản (12 nam, 12 nữ). Khoá cho tới khi người dùng tải về."""
     if not offline.build():
         return []
-    ready = offline.installed()
     out = []
+    hd = _v("piper|vais1000", "Nữ offline HD", "piper", "vais1000", "nu", "thanh_nien", "bac", group=G_OFFLINE, stars=3,
+            tier="offline", service="offline",
+            desc="Mô hình cỡ vừa, âm thanh 22 kHz — chất lượng âm thanh cao hơn bộ cơ bản; chạy hoàn toàn offline (tải thêm 63 MB)",
+            tags=["offline", "HD"])
+    hd["locked"] = not offline.model_installed("vais1000")
+    out.append(hd)
+    ready = offline.model_installed("vivos")
     for gender in ("nam", "nu"):
         group = [s for s in offline.SPEAKERS if s[1] == gender]
         n = len(group)

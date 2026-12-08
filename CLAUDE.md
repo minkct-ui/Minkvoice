@@ -7,7 +7,7 @@ mọi thứ cần để làm tiếp phải nằm trong repo (mã nguồn, ghi ch
 1. Đọc `HANDOFF.md` (hiện trạng, việc dang dở, cách build) và `README.md` (tính năng).
 2. Nhánh chính là **`main`** — luôn là bản mới nhất. Nếu phiên đang đứng trên nhánh khác, chạy `git fetch origin main && git merge origin/main`
    trước khi làm.
-3. Chạy `python -m pytest -q` để chắc nền đang xanh (hiện 43 bài).
+3. Chạy `python -m pytest -q` để chắc nền đang xanh (hiện 45 bài).
 4. Bản Windows đã build sẵn nằm ở **nhánh `builds`** của repo (xem mục "Bản build mới nhất" trong `HANDOFF.md`) — không cần build lại nếu chỉ cần thử hoặc gửi cho chủ dự án.
 
 ## Khi kết thúc phiên (làm đủ, vì phiên sẽ bị xoá)
@@ -15,7 +15,7 @@ Chủ dự án **đã cho phép sẵn** việc gộp vào `main` và đẩy `mai
 1. Chạy kiểm thử; nếu đổi mã ảnh hưởng bản Windows thì build lại và chạy `--selftest` (cách làm trong `HANDOFF.md`).
 2. Cập nhật `HANDOFF.md`: việc đã xong, việc dang dở, điều chưa kiểm chứng. Tăng `minkvoice/__init__.py` `__version__` nếu có tính năng mới.
 3. `git commit`, `git push origin <nhánh của phiên>`, rồi gộp vào `main` (nhánh `main` chỉ tiến lên, không ghi đè lịch sử) và `git push origin main`.
-   Nhánh mặc định trên GitHub hiện là `ccr-142925c4-ml43nq` (chưa đổi được sang `main`): **đẩy cùng commit đó lên cả hai nhánh** (`git push origin main ccr-142925c4-ml43nq` sau khi cả hai đã trỏ về commit mới nhất).
+   Nhánh mặc định trên GitHub là `main`, chỉ cần `git push origin main`.
 4. Nếu có bản build mới: cập nhật nhánh `builds` (`Setup.exe` + `portable.zip` + `HUONG-DAN.txt` + `LATEST.txt`; lệnh trong `HANDOFF.md`) và gửi file cho chủ dự án.
 5. Không tạo Pull Request trừ khi chủ dự án yêu cầu. Không để việc quan trọng chỉ nằm trong cuộc trò chuyện hay thư mục tạm.
 

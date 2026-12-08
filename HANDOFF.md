@@ -1,10 +1,10 @@
-# MinkVoice — ghi chú bàn giao (v1.4.0)
+# MinkVoice — ghi chú bàn giao (v1.5.0)
 
 Tài liệu này để người (hoặc phiên Claude) làm tiếp nắm nhanh: đang ở đâu, còn thiếu gì, đã biết gì.
 
 ## Hiện trạng
 
-Đã xong và có kiểm thử (`python -m pytest -q` → 43 đạt; `MinkVoice.exe --selftest` → 16/16 trên Wine):
+Đã xong và có kiểm thử (`python -m pytest -q` → 45 đạt; `MinkVoice.exe --selftest` → 16/16 trên Wine):
 - Thư viện ~96 giọng (44 miễn phí), 29 giọng nhân vật, 17 hiệu ứng giọng (`voices.py`, `audio.py`).
 - Giọng cao cấp qua API key: Google Cloud, FPT.AI, ElevenLabs (`cloud.py`, `config.py`).
 - Lồng tiếng theo SRT/VTT, nhập .txt/.docx/.srt/.vtt, cân âm lượng -16 LUFS.
@@ -19,7 +19,7 @@ Tài liệu này để người (hoặc phiên Claude) làm tiếp nắm nhanh: 
   (header FPT hiện gửi cả `api-key` và `api_key`; danh sách giọng Google dự phòng trong `voices.GCP_FALLBACK`).
 - Bản Windows mới chỉ chạy thử dưới Wine, chưa thử trên Windows thật (SmartScreen sẽ cảnh báo vì chưa ký số).
 
-## Giọng offline (Piper) — đã xong ở v1.4.0
+## Giọng offline (Piper) — đã xong (v1.4.0), thêm giọng HD ở v1.5.0
 
 - `offline.py`: tải chương trình `piper` + mô hình `vi-vivos-x-low` từ GitHub releases của rhasspy/piper (≈48 MB) vào
   `<dữ liệu>/models/piper`, giải nén an toàn (chặn zip-slip / symlink lạ), đọc thử một câu rồi mới thay bản cài,
@@ -33,8 +33,11 @@ Tài liệu này để người (hoặc phiên Claude) làm tiếp nắm nhanh: 
 - API: `GET /api/offline`, `POST /api/offline/install` (tác vụ nền có tiến độ), `DELETE /api/offline`.
 - Giao diện: thẻ "Giọng offline" trong Cài đặt; bộ lọc Nguồn → Offline; thẻ giọng bị khoá có nút "Tải giọng offline".
 - Đã thử thật: tải + cài + đọc trên Linux (4 giây), `piper.exe` Windows chạy trong bản exe dưới Wine (selftest 16/16).
-- Chất lượng thấp hơn Hoài My / Nam Minh / giọng cao cấp (mô hình x_low). Nếu muốn tốt hơn: thử mô hình Piper tiếng Việt khác
-  (ví dụ `vi_VN-vais1000-medium` trên Hugging Face — hộp cát dựng app không truy cập được Hugging Face nên chưa thử).
+- **Giọng HD (v1.5.0)**: mô hình `vi_VN-vais1000-medium` (1 giọng nữ, 22,05 kHz, ≈63 MB) tải từ Hugging Face
+  (`rhasspy/piper-voices`), tách riêng trong Cài đặt → Giọng offline (mỗi gói có nút Tải / Gỡ riêng). Bản Piper 2023.11.14
+  không đọc được vài phoneme nhiều ký tự trong file cấu hình → `offline._patch_config` bỏ các khoá đó. Id giọng: `piper|vais1000`.
+  Đã thử thật: tải, cài, đọc và giao diện trên Linux. Mô hình vivos (x_low) chất lượng thấp hơn Hoài My / Nam Minh / giọng cao cấp.
+  "HD tốt hơn" mới chỉ dựa vào thông số mô hình (medium, 22 kHz), **chưa nghe so sánh bằng tai**.
 - Chưa nghe thử bằng tai (chỉ kiểm tra độ dài, cao độ, độ ồn): nên nghe từng giọng và chỉnh nhãn nếu cần.
 
 ## Ý tưởng còn lại
@@ -85,9 +88,7 @@ C=$(git commit-tree "$TREE" -m "Bản build X"); git push --force origin "$C:ref
 ```
 Mỗi file phải nhỏ hơn 100 MB (giới hạn GitHub; trên 50 MB chỉ bị cảnh báo).
 
-**Nhánh mặc định trên GitHub:** hiện vẫn là `ccr-142925c4-ml43nq` (phiên cloud không đổi được). Cho tới khi chủ dự án đổi sang `main`
-(Settings → Branches → Default branch), **luôn đẩy cùng một commit lên cả `main` và `ccr-142925c4-ml43nq`** để phiên mới ở tài khoản nào cũng
-nhận đúng bản mới nhất dù clone nhánh mặc định.
+**Nhánh mặc định trên GitHub:** đã đổi sang `main` (chủ dự án làm xong). Chỉ cần đẩy `main`.
 
 ## Dựng môi trường build trong hộp cát Linux (không có máy Windows)
 
@@ -106,7 +107,7 @@ Cách đã dùng để build + thử `MinkVoice.exe` ngay trong phiên Claude cl
 ## Hướng dẫn nhanh cho chủ dự án (mỗi tài khoản)
 
 Mở Claude, chọn repo **MinkVoice** → Claude tự đọc `CLAUDE.md` và `HANDOFF.md`, thấy ngay mình đang ở đâu. Chỉ cần nói "làm tiếp".
-Cuối mỗi phiên Claude tự cập nhật `HANDOFF.md`, đẩy lên `main` (và nhánh mặc định) và (nếu có bản mới) cập nhật nhánh `builds`, nên phiên sau ở tài khoản khác lấy được đủ.
+Cuối mỗi phiên Claude tự cập nhật `HANDOFF.md`, đẩy lên `main` và (nếu có bản mới) cập nhật nhánh `builds`, nên phiên sau ở tài khoản khác lấy được đủ.
 
 ## Lưu ý khi làm tiếp
 

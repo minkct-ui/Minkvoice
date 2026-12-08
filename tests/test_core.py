@@ -305,12 +305,14 @@ def test_offline_catalog_locked_until_installed(piper_env, tmp_path):
     from minkvoice import voices
     offline = piper_env
     vs = [v for v in voices.catalog() if v["engine"] == "piper"]
-    assert len(vs) == 24 and sum(v["gender"] == "nam" for v in vs) == 12
+    assert len(vs) == 25 and sum(v["gender"] == "nam" for v in vs) == 12  # 24 giọng cơ bản + 1 giọng HD
     assert all(v["locked"] and v["service"] == "offline" and v["tier"] == "offline" for v in vs)
-    assert len({v["id"] for v in vs}) == 24
+    assert len({v["id"] for v in vs}) == 25
     _fake_install(tmp_path / "pp")
     assert offline.installed()
-    assert not any(v["locked"] for v in voices.catalog() if v["engine"] == "piper")
+    vs = {v["id"]: v for v in voices.catalog() if v["engine"] == "piper"}
+    assert not any(v["locked"] for k, v in vs.items() if k != "piper|vais1000")
+    assert vs["piper|vais1000"]["locked"]  # gói HD là bản tải thêm, chưa tải thì vẫn khoá
 
 
 def test_piper_engine_command_and_errors(piper_env, tmp_path, monkeypatch):
@@ -421,3 +423,72 @@ def test_offline_install_cancel(piper_env, monkeypatch):
     with pytest.raises(Cancelled):
         offline.install(cancel=ev)
     assert not os.path.exists(offline.base_dir() + ".partial")
+
+
+def test_offline_hd_model_install_patch_and_routing(piper_env, tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import tarfile
+    from minkvoice import engines, voices
+    offline = piper_env
+    # tải gói HD khi chưa có chương trình Piper -> tải cả Piper; cấu hình được bỏ ký hiệu phiên âm 2 ký tự
+    piper_tgz = tmp_path / "p.tgz"
+    with tarfile.open(piper_tgz, "w:gz") as t:
+        import io
+        data = b"#!/bin/sh\n"
+        info = tarfile.TarInfo("piper/piper")
+        info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
+    cfg = {"phoneme_id_map": {"a": [1], "aɪ": [2], "oʊ": [3], "b": [4]}, "audio": {"sample_rate": 22050}}
+
+    def fake_download(url, dest, lo, hi, progress, cancel, min_bytes):
+        import shutil
+        if url in offline.HD_URLS[:1]:
+            open(dest, "wb").write(b"onnx")
+        elif url == offline.HD_URLS[1]:
+            open(dest, "w", encoding="utf-8").write(json.dumps(cfg))
+        else:
+            shutil.copy(piper_tgz, dest)
+        progress(hi, "tải")
+    monkeypatch.setattr(offline, "_download", fake_download)
+    calls = []
+    monkeypatch.setattr(offline, "_run_piper", lambda exe, model, text, sid: calls.append((model, sid)) or b"RIFF")
+    steps = []
+    st = offline.install(lambda f, m: steps.append(f), model="vais1000")
+    assert st["models"]["vais1000"]["installed"] and not st["models"]["vivos"]["installed"] and not st["installed"]
+    assert steps == sorted(steps) and steps[-1] == 1.0
+    assert calls[0][0].endswith("stage/" + offline.HD_FILE) or calls[0][0].endswith(offline.HD_FILE)
+    patched = json.load(open(os.path.join(offline.base_dir(), offline.HD_FILE + ".json"), encoding="utf-8"))
+    assert set(patched["phoneme_id_map"]) == {"a", "b"}
+    # giọng HD mở khoá trong thư viện, giọng cơ bản vẫn khoá
+    vs = {v["id"]: v for v in voices.catalog() if v["engine"] == "piper"}
+    assert not vs["piper|vais1000"]["locked"] and vs["piper|8"]["locked"]
+    # định tuyến engine: "vais1000" -> mô hình HD (người đọc 0); số -> bộ cơ bản
+    seen = []
+
+    def fake_run(cmd, input=None, **kw):
+        seen.append(cmd)
+        open(cmd[cmd.index("-f") + 1], "wb").write(b"RIFF" + b"\0" * 400)
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+    monkeypatch.undo()
+    monkeypatch.setenv("MINKVOICE_PIPER_DIR", str(tmp_path / "pp"))
+    monkeypatch.setattr(offline, "build", lambda: ("http://x/piper.tgz", "piper"))
+    monkeypatch.setattr(offline.subprocess, "run", fake_run)
+    asyncio.run(engines.synthesize("Xin chào", Voice(engine="piper", voice="vais1000")))
+    assert seen[-1][seen[-1].index("-m") + 1].endswith(offline.HD_FILE)
+    with pytest.raises(engines.TTSFatal):  # gói cơ bản chưa cài
+        asyncio.run(engines.synthesize("Xin chào", Voice(engine="piper", voice="8")))
+    # gỡ riêng gói HD -> hết mô hình thì xoá luôn Piper
+    assert not offline.uninstall("vais1000")["models"]["vais1000"]["installed"]
+    assert not os.path.exists(offline.base_dir())
+
+
+def test_offline_uninstall_one_model_keeps_other(piper_env, tmp_path):
+    offline = piper_env
+    _fake_install(tmp_path / "pp")
+    (tmp_path / "pp" / offline.HD_FILE).write_bytes(b"x")
+    (tmp_path / "pp" / (offline.HD_FILE + ".json")).write_text("{}")
+    assert offline.model_installed("vivos") and offline.model_installed("vais1000")
+    st = offline.uninstall("vais1000")
+    assert st["models"]["vivos"]["installed"] and not st["models"]["vais1000"]["installed"]
+    assert offline.installed()

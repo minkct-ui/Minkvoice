@@ -313,7 +313,7 @@ textarea#text.dragover { outline: 2px dashed var(--accent); outline-offset: -6px
 .keyrow { border-top: 1px solid var(--line); padding: 10px 0; }
 .keyrow:first-child { border-top: none; }
 .keyrow .kh { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.keyrow .kh .ok { color: #2fb36d; font-size: .82em; font-weight: 500; }
+.keyrow .kh .ok { color: #2fb36d; font-size: .82em; font-weight: 500; white-space: nowrap; }
 .keyrow .row { margin-top: 6px; }
 .keyrow input { font-family: Consolas, monospace; }
 .keyrow .msg { font-size: .82em; margin-top: 4px; color: var(--muted); }

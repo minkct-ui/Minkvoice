@@ -169,22 +169,28 @@ def offline_status():
     return offline.status()
 
 
+class OfflineIn(BaseModel):
+    model: str = Field("vivos", pattern="^(vivos|vais1000)$")
+
+
 @app.post("/api/offline/install")
-async def offline_install():
-    if offline.installed():
-        return JSONResponse({"error": "Giọng offline đã được cài rồi."}, status_code=400)
+async def offline_install(body: OfflineIn = OfflineIn()):
+    if offline.model_installed(body.model):
+        return JSONResponse({"error": "Giọng này đã được cài rồi."}, status_code=400)
 
     async def work(task: tasks.Task):
         def progress(frac: float, msg: str) -> None:
             task.progress, task.message = frac, msg
-        return await asyncio.to_thread(offline.install, progress, task.cancel)
+        return await asyncio.to_thread(offline.install, progress, task.cancel, body.model)
 
     return {"task_id": tasks.start("offline", work).id}
 
 
 @app.delete("/api/offline")
-def offline_remove():
-    return offline.uninstall()
+def offline_remove(model: str | None = None):
+    if model is not None and model not in offline.MODELS:
+        return JSONResponse({"error": "Mô hình không hợp lệ."}, status_code=400)
+    return offline.uninstall(model)
 
 
 @app.post("/api/import")

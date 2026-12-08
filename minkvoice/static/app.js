@@ -308,29 +308,44 @@ async function previewVoice(id, btn) {
 
 /* ---------------- API key ---------------- */
 /* ---------------- giọng offline ---------------- */
+const OFFLINE_NOTE = {
+  vivos: 'Bộ giọng cơ bản: 12 nam + 12 nữ, nhiều tông trầm / vừa / cao. Tải khoảng 50 MB (gồm cả chương trình đọc).',
+  vais1000: 'Một giọng nữ, mô hình cỡ vừa, âm thanh 22 kHz (cao hơn bộ cơ bản). Tải thêm khoảng 63 MB.',
+};
 async function loadOffline() {
   const st = await api('/api/offline');
-  const state = $('#offline-state');
-  const inst = $('#offline-install');
-  state.innerHTML = !st.supported ? escapeHtml(st.message)
-    : st.installed ? `<span class="ok">${icon('check')} Đã cài (${st.voices} giọng, ${st.size_mb} MB trên ổ đĩa)</span>`
-    : 'Chưa cài.';
-  inst.classList.toggle('hidden', !st.supported || st.installed);
-  $('#offline-remove').classList.toggle('hidden', !st.installed);
+  const box = $('#offline-models');
+  if (!st.supported) { box.innerHTML = `<div class="muted">${escapeHtml(st.message)}</div>`; return; }
+  box.innerHTML = Object.entries(st.models).map(([id, m]) => `
+    <div class="keyrow">
+      <div class="kh">${icon('headphones')} ${escapeHtml(m.label)}
+        ${m.installed ? `<span class="ok">${icon('check')} Đã cài</span>` : ''}</div>
+      <div class="muted small">${escapeHtml(OFFLINE_NOTE[id] || '')}</div>
+      <div class="row wrap"><span class="spacer"></span>
+        ${m.installed
+          ? `<button class="ghost" data-off-del="${id}" title="Gỡ khỏi máy">${icon('trash')} Gỡ</button>`
+          : `<button class="primary" data-off-add="${id}">${icon('download')} Tải về (${m.mb} MB)</button>`}</div>
+    </div>`).join('');
+  $$('[data-off-add]', box).forEach(b => b.onclick = async () => {
+    try {
+      await runTask('/api/offline/install', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: b.dataset.offAdd }),
+      }, 'Đang tải giọng offline…');
+      toast('Đã cài giọng offline! Chọn trong thư viện giọng → Nguồn → Offline.', true);
+      await loadOffline();
+      await loadVoices();
+    } catch (e) { toast(e.message); }
+  });
+  $$('[data-off-del]', box).forEach(b => b.onclick = async () => {
+    if (!confirm('Gỡ giọng này khỏi máy? Có thể tải lại bất cứ lúc nào.')) return;
+    try {
+      await api('/api/offline?model=' + b.dataset.offDel, { method: 'DELETE' });
+      await loadOffline();
+      await loadVoices();
+      toast('Đã gỡ giọng offline.', true);
+    } catch (e) { toast(e.message); }
+  });
 }
-$('#offline-install').onclick = async () => {
-  try {
-    await runTask('/api/offline/install', { method: 'POST' }, 'Đang tải giọng offline…');
-    toast('Đã cài giọng offline! Chọn trong thư viện giọng → Nguồn → Offline.', true);
-    await loadOffline();
-    await loadVoices();
-  } catch (e) { toast(e.message); }
-};
-$('#offline-remove').onclick = async () => {
-  if (!confirm('Gỡ giọng offline khỏi máy? Có thể tải lại bất cứ lúc nào.')) return;
-  try { await api('/api/offline', { method: 'DELETE' }); await loadOffline(); await loadVoices(); toast('Đã gỡ giọng offline.', true); }
-  catch (e) { toast(e.message); }
-};
 
 async function loadKeys() {
   const { services } = await api('/api/keys');

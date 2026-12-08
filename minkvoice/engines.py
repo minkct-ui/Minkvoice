@@ -168,12 +168,16 @@ def _demo_sync(text: str, voice: Voice) -> SynthResult:
 def _piper_sync(text: str, voice: Voice) -> SynthResult:
     from . import offline
 
-    try:
-        speaker = int(voice.voice)
-    except ValueError as exc:
-        raise TTSFatal("Giọng offline không hợp lệ, hãy chọn lại trong thư viện giọng.") from exc
+    # voice.voice: "8" (số người đọc của bộ cơ bản) hoặc tên mô hình một giọng ("vais1000")
+    if voice.voice in offline.MODELS and voice.voice != "vivos":
+        model, speaker = voice.voice, 0
+    else:
+        try:
+            model, speaker = "vivos", int(voice.voice)
+        except ValueError as exc:
+            raise TTSFatal("Giọng offline không hợp lệ, hãy chọn lại trong thư viện giọng.") from exc
     # tốc độ / cao độ chỉnh bằng ffmpeg sau (như các engine cloud)
-    return SynthResult(offline.synth_wav(text, speaker), [], needs_post=True)
+    return SynthResult(offline.synth_wav(text, speaker, model), [], needs_post=True)
 
 
 CLOUD_ENGINES = {"gcloud": ("google", "Google Cloud"), "fpt": ("fpt", "FPT.AI"), "eleven": ("elevenlabs", "ElevenLabs")}

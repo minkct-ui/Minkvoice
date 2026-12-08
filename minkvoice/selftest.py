@@ -98,6 +98,12 @@ def run_selftest(online: bool = False) -> int:
         m = asyncio.run(pipeline.generate(req))
         assert m["duration_ms"] > 1000, m["duration_ms"]
         print(f"         đọc offline {m['duration_ms']} ms")
+        if offline.model_installed("vais1000"):
+            req = pipeline.TTSRequest(text="Xin chào các bạn, đây là giọng offline chất lượng cao.",
+                                      voice=Voice(engine="piper", voice="vais1000"), preview=True)
+            m = asyncio.run(pipeline.generate(req))
+            assert m["duration_ms"] > 1000, m["duration_ms"]
+            print(f"         đọc offline HD {m['duration_ms']} ms")
     _step("Giọng offline Piper", piper, results)
 
     if online:

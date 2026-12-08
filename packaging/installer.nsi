@@ -1,5 +1,5 @@
 ﻿; NSIS: tạo bộ cài MinkVoice-<phiên bản>-Setup.exe (cài cho riêng người dùng, không cần quyền Admin).
-; Build trên Linux/Windows:  makensis -INPUTCHARSET UTF8 -DMINKVOICE_VERSION=1.4.0 -DSRC_DIR=<thư mục dist/MinkVoice>
+; Build trên Linux/Windows:  makensis -INPUTCHARSET UTF8 -DMINKVOICE_VERSION=1.5.0 -DSRC_DIR=<thư mục dist/MinkVoice>
 ;                                     -DOUT_FILE=<đường dẫn .exe> -DICON=<assets/MinkVoice.ico> -DSIZE_KB=<dung lượng KB> packaging/installer.nsi
 ; Hoặc dùng packaging/build-installer.sh.
 Unicode true
