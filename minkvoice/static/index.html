@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/themes.css">
   <script src="/static/theme-boot.js"></script>
+  <script src="/static/icons.js"></script>
 </head>
 <body>
 <div id="bg"></div><div id="bg-dim"></div>
@@ -20,14 +21,14 @@
     </div>
   </div>
   <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="tts">🎙️ Tạo giọng nói</button>
-    <button class="tab" data-tab="merge">🎬 Ghép vào video</button>
-    <button class="tab" data-tab="image">🖼️ Video từ ảnh</button>
-    <button class="tab" data-tab="dict">📖 Từ điển phát âm</button>
-    <button class="tab" data-tab="history">🕘 Lịch sử</button>
-    <button class="tab" data-tab="look">🎨 Giao diện</button>
-    <button class="tab icon" id="btn-folder" title="Mở thư mục dữ liệu">📂</button>
-    <button class="tab icon" id="btn-exit" title="Thoát MinkVoice">⏻</button>
+    <button class="tab active" data-tab="tts"><i data-i="mic"></i>Tạo giọng nói</button>
+    <button class="tab" data-tab="merge"><i data-i="film"></i>Ghép vào video</button>
+    <button class="tab" data-tab="image"><i data-i="image"></i>Video từ ảnh</button>
+    <button class="tab" data-tab="dict"><i data-i="book"></i>Từ điển</button>
+    <button class="tab" data-tab="history"><i data-i="clock"></i>Lịch sử</button>
+    <button class="tab" data-tab="look"><i data-i="palette"></i>Cài đặt</button>
+    <button class="tab icon" id="btn-folder" title="Mở thư mục dữ liệu"><i data-i="folder"></i></button>
+    <button class="tab icon" id="btn-exit" title="Thoát MinkVoice"><i data-i="power"></i></button>
   </nav>
 </header>
 
@@ -39,17 +40,18 @@
         <div class="row">
           <input id="title" type="text" placeholder="Tên bản ghi (không bắt buộc)">
           <select id="template">
-            <option value="">📄 Mẫu kịch bản…</option>
+            <option value="">Mẫu kịch bản…</option>
           </select>
         </div>
         <div class="toolbar">
-          <span class="muted">Chèn:</span>
-          <button class="chip" data-insert="[ngắt 0.5s]">⏸ ngắt 0.5s</button>
-          <button class="chip" data-insert="[ngắt 1s]">⏸ ngắt 1s</button>
-          <button class="chip" data-insert="[ngắt 2s]">⏸ ngắt 2s</button>
+          <span class="muted">Chèn ngắt:</span>
+          <button class="chip" data-insert="[ngắt 0.5s]"><i data-i="pause"></i>0.5s</button>
+          <button class="chip" data-insert="[ngắt 1s]"><i data-i="pause"></i>1s</button>
+          <button class="chip" data-insert="[ngắt 2s]"><i data-i="pause"></i>2s</button>
           <span class="spacer"></span>
-          <button class="chip" id="btn-preview-norm">👁 Xem văn bản sẽ đọc</button>
-          <button class="chip" id="btn-clear">🗑 Xoá</button>
+          <label class="chip" title="Nhập .txt, .docx, .srt, .vtt (hoặc kéo thả file vào ô văn bản)"><i data-i="fileIn"></i>Nhập file<input type="file" id="import-file" accept=".txt,.md,.srt,.vtt,.docx" hidden></label>
+          <button class="chip" id="btn-preview-norm" title="Ctrl+Shift+P"><i data-i="eye"></i>Xem văn bản sẽ đọc</button>
+          <button class="chip" id="btn-clear"><i data-i="trash"></i>Xoá</button>
         </div>
         <textarea id="text" spellcheck="false" placeholder="Nhập hoặc dán văn bản tiếng Việt vào đây…
 
@@ -58,6 +60,15 @@ Mẹo:
 • [ngắt 1s] để dừng 1 giây.
 • Bật “Hội thoại nhiều giọng” rồi viết  Nam: …  /  Nữ: …  để mỗi người một giọng."></textarea>
         <div class="stats" id="stats">0 ký tự · 0 từ · ~0 giây</div>
+        <div id="dub-bar" class="dub-bar hidden">
+          <i data-i="cc"></i><div><b>Chế độ lồng tiếng theo phụ đề</b> — <span id="dub-info"></span><br>
+          <span class="muted small">Mỗi câu được đọc đúng mốc thời gian trong file phụ đề. Câu dài hơn khoảng trống sẽ được đọc nhanh hơn.</span></div>
+          <label class="inline">Đọc nhanh tối đa
+            <select id="dub-speed">
+              <option value="1">Không tăng tốc</option><option value="1.2">1,2×</option>
+              <option value="1.35" selected>1,35×</option><option value="1.5">1,5×</option><option value="1.75">1,75×</option>
+            </select></label>
+        </div>
         <div id="norm-preview" class="norm-preview hidden"></div>
       </div>
 
@@ -66,9 +77,14 @@ Mẹo:
           <img class="mink-img" id="tip-img" src="/static/mink/chao.webp" alt="Mink">
           <div class="bubble" id="tip-text">Chào bạn! Mình là Mink. Dán kịch bản vào bên trái rồi bấm “Tạo giọng nói” nhé!</div>
         </div>
-        <h3>Giọng đọc</h3>
-        <label>Giọng
-          <select id="voice"></select>
+        <h3><i data-i="headphones"></i>Giọng đọc</h3>
+        <div class="voice-current" id="voice-current"></div>
+        <div class="row">
+          <select id="voice" title="Chọn nhanh giọng đọc"></select>
+          <button id="btn-library" class="ghost nowrap" title="Ctrl+L"><i data-i="users"></i>Thư viện giọng</button>
+        </div>
+        <label>Hiệu ứng giọng
+          <select id="fx"></select>
         </label>
         <div class="slider">
           <label>Tốc độ <b id="rate-val">0%</b></label>
@@ -83,12 +99,12 @@ Mẹo:
           <input id="volume" type="range" min="-50" max="50" step="5" value="0">
         </div>
         <div class="row">
-          <button id="btn-sample" class="ghost">🔊 Nghe thử giọng</button>
-          <button id="btn-reset" class="ghost">↺ Mặc định</button>
+          <button id="btn-sample" class="ghost" title="Alt+N"><i data-i="volume"></i>Nghe thử</button>
+          <button id="btn-reset" class="ghost"><i data-i="reset"></i>Mặc định</button>
         </div>
         <audio id="sample-audio" class="hidden" controls></audio>
 
-        <h3>Tuỳ chọn</h3>
+        <h3><i data-i="gauge"></i>Tuỳ chọn</h3>
         <label class="check"><input id="normalize" type="checkbox" checked> Chuẩn hoá số, ngày, tiền, viết tắt</label>
         <label class="check"><input id="loudnorm" type="checkbox" checked> Cân bằng âm lượng chuẩn video (-16 LUFS)</label>
         <label>Nghỉ giữa các đoạn
@@ -105,7 +121,7 @@ Mẹo:
         <div id="speakers" class="speakers hidden">
           <p class="muted small">Viết <code>Tên: lời thoại</code> ở đầu dòng. Tên phải khớp bảng dưới.</p>
           <div id="speaker-list"></div>
-          <button id="btn-add-speaker" class="ghost small">＋ Thêm nhân vật</button>
+          <button id="btn-add-speaker" class="ghost small"><i data-i="plus"></i>Thêm nhân vật</button>
           <label class="check"><input id="show-speaker" type="checkbox"> Hiện tên nhân vật trong phụ đề</label>
         </div>
 
@@ -128,7 +144,7 @@ Mẹo:
           <label class="check"><input id="split-files" type="checkbox"> Xuất thêm từng đoạn thành file riêng (để đặt theo cảnh)</label>
         </details>
 
-        <button id="btn-generate" class="primary big">🎙️ Tạo giọng nói</button>
+        <button id="btn-generate" class="primary big" title="Ctrl+Enter"><i data-i="mic"></i>Tạo giọng nói</button>
       </div>
     </div>
 
@@ -140,13 +156,13 @@ Mẹo:
           <p class="muted" id="result-info"></p>
         </div>
         <div class="row wrap">
-          <a class="btn" id="dl-audio" download>⬇ Âm thanh</a>
-          <a class="btn" id="dl-srt" download>⬇ Phụ đề SRT</a>
-          <a class="btn" id="dl-vtt" download>⬇ VTT</a>
-          <a class="btn" id="dl-zip" download>⬇ Trọn bộ (ZIP)</a>
-          <button class="btn accent" id="go-merge">🎬 Ghép vào video →</button>
-          <button class="btn" id="open-job">📂 Mở thư mục</button>
-          <button class="btn accent" id="go-image">🖼️ Làm video từ ảnh →</button>
+          <a class="btn" id="dl-audio" download><i data-i="download"></i>Âm thanh</a>
+          <a class="btn" id="dl-srt" download><i data-i="cc"></i>Phụ đề SRT</a>
+          <a class="btn" id="dl-vtt" download><i data-i="cc"></i>VTT</a>
+          <a class="btn" id="dl-zip" download><i data-i="box"></i>Trọn bộ (ZIP)</a>
+          <button class="btn accent" id="go-merge"><i data-i="film"></i>Ghép vào video</button>
+          <button class="btn" id="open-job"><i data-i="folder"></i>Mở thư mục</button>
+          <button class="btn accent" id="go-image"><i data-i="image"></i>Làm video từ ảnh</button>
         </div>
       </div>
       <audio id="player" controls></audio>
@@ -158,18 +174,18 @@ Mẹo:
   <section id="tab-merge" class="panel">
     <div class="grid">
       <div class="card">
-        <h3>1. Chọn giọng nói</h3>
+        <h3><i data-i="mic"></i>1. Chọn giọng nói</h3>
         <select class="job-select" id="merge-job"></select>
-        <h3>2. Tải video lên</h3>
+        <h3><i data-i="film"></i>2. Tải video lên</h3>
         <label class="drop" id="merge-drop">
           <input type="file" id="merge-video" accept="video/*">
           <span>Kéo thả video vào đây hoặc bấm để chọn</span>
         </label>
-        <h3>3. Nhạc nền (không bắt buộc)</h3>
+        <h3><i data-i="music"></i>3. Nhạc nền (không bắt buộc)</h3>
         <input type="file" id="merge-music" accept="audio/*">
       </div>
       <div class="card settings">
-        <h3>Âm thanh</h3>
+        <h3><i data-i="volume"></i>Âm thanh</h3>
         <div class="slider"><label>Âm lượng giọng đọc <b id="mv-voice-val">100%</b></label>
           <input id="mv-voice" type="range" min="0" max="200" step="5" value="100"></div>
         <div class="slider"><label>Âm thanh gốc của video <b id="mv-orig-val">30%</b></label>
@@ -190,14 +206,14 @@ Mẹo:
             <option value="1080">Tối đa 1080p (nhanh hơn với video 2K/4K)</option>
             <option value="720">Tối đa 720p (nhanh nhất, nhẹ máy)</option>
           </select></label>
-        <h3>Phụ đề</h3>
+        <h3><i data-i="cc"></i>Phụ đề</h3>
         <div class="substyle" data-prefix="mv"></div>
-        <button id="btn-merge" class="primary big">🎬 Ghép video</button>
+        <button id="btn-merge" class="primary big"><i data-i="film"></i>Ghép video</button>
       </div>
     </div>
     <div class="card hidden" id="merge-result">
       <video id="merge-player" controls></video>
-      <div class="row"><a class="btn" id="merge-dl" download>⬇ Tải video</a><button class="btn" id="merge-open">📂 Mở thư mục</button></div>
+      <div class="row"><a class="btn" id="merge-dl" download><i data-i="download"></i>Tải video</a><button class="btn" id="merge-open"><i data-i="folder"></i>Mở thư mục</button></div>
     </div>
   </section>
 
@@ -205,18 +221,18 @@ Mẹo:
   <section id="tab-image" class="panel">
     <div class="grid">
       <div class="card">
-        <h3>1. Chọn giọng nói</h3>
+        <h3><i data-i="mic"></i>1. Chọn giọng nói</h3>
         <select class="job-select" id="img-job"></select>
-        <h3>2. Ảnh nền (không bắt buộc)</h3>
+        <h3><i data-i="image"></i>2. Ảnh nền (không bắt buộc)</h3>
         <label class="drop" id="img-drop">
           <input type="file" id="img-file" accept="image/*">
           <span>Kéo thả ảnh vào đây — bỏ trống sẽ dùng màu nền</span>
         </label>
-        <h3>3. Nhạc nền (không bắt buộc)</h3>
+        <h3><i data-i="music"></i>3. Nhạc nền (không bắt buộc)</h3>
         <input type="file" id="img-music" accept="audio/*">
       </div>
       <div class="card settings">
-        <h3>Khung hình</h3>
+        <h3><i data-i="monitor"></i>Khung hình</h3>
         <label>Tỉ lệ
           <select id="img-aspect">
             <option value="9:16">9:16 — TikTok, Shorts, Reels</option>
@@ -228,21 +244,21 @@ Mẹo:
         <label class="check"><input id="img-zoom" type="checkbox" checked> Hiệu ứng zoom chậm cho ảnh</label>
         <div class="slider"><label>Nhạc nền <b id="img-music-val">12%</b></label>
           <input id="img-music-vol" type="range" min="0" max="100" step="2" value="12"></div>
-        <h3>Phụ đề</h3>
+        <h3><i data-i="cc"></i>Phụ đề</h3>
         <div class="substyle" data-prefix="img"></div>
-        <button id="btn-image" class="primary big">🖼️ Tạo video</button>
+        <button id="btn-image" class="primary big"><i data-i="image"></i>Tạo video</button>
       </div>
     </div>
     <div class="card hidden" id="image-result">
       <video id="image-player" controls></video>
-      <div class="row"><a class="btn" id="image-dl" download>⬇ Tải video</a><button class="btn" id="image-open">📂 Mở thư mục</button></div>
+      <div class="row"><a class="btn" id="image-dl" download><i data-i="download"></i>Tải video</a><button class="btn" id="image-open"><i data-i="folder"></i>Mở thư mục</button></div>
     </div>
   </section>
 
   <!-- ============ TỪ ĐIỂN ============ -->
   <section id="tab-dict" class="panel">
     <div class="card">
-      <h3>Từ điển phát âm</h3>
+      <h3><i data-i="book"></i>Từ điển phát âm</h3>
       <p class="muted">Dạy giọng đọc cách phát âm tên riêng, từ tiếng Anh, thương hiệu… Áp dụng cho mọi lần tạo giọng.
         Phân biệt chữ hoa / thường, khớp nguyên từ.</p>
       <table class="dict">
@@ -250,10 +266,10 @@ Mẹo:
         <tbody id="dict-body"></tbody>
       </table>
       <div class="row wrap">
-        <button id="btn-dict-add" class="ghost">＋ Thêm từ</button>
-        <button id="btn-dict-export" class="ghost">⬇ Xuất file</button>
-        <label class="ghost btn">⬆ Nhập file <input type="file" id="dict-import" accept=".json" hidden></label>
-        <button id="btn-dict-reset" class="ghost">↺ Khôi phục mẫu</button>
+        <button id="btn-dict-add" class="ghost"><i data-i="plus"></i>Thêm từ</button>
+        <button id="btn-dict-export" class="ghost"><i data-i="download"></i>Xuất file</button>
+        <label class="ghost btn"><i data-i="upload"></i>Nhập file <input type="file" id="dict-import" accept=".json" hidden></label>
+        <button id="btn-dict-reset" class="ghost"><i data-i="reset"></i>Khôi phục mẫu</button>
       </div>
     </div>
   </section>
@@ -261,13 +277,13 @@ Mẹo:
   <!-- ============ GIAO DIỆN ============ -->
   <section id="tab-look" class="panel">
     <div class="card">
-      <h3>Chủ đề</h3>
-      <p class="muted small">Bấm để đổi ngay. Mọi chủ đề đều vẽ bằng CSS nên không làm app nặng hơn.</p>
+      <h3><i data-i="palette"></i>Chủ đề</h3>
+      <p class="muted small">Bấm để đổi ngay. Mỗi chủ đề có bộ màu, phông chữ và bộ icon riêng — đều vẽ bằng CSS/SVG nên không làm app nặng hơn.</p>
       <div class="theme-grid" id="theme-grid"></div>
     </div>
     <div class="appearance">
       <div class="card">
-        <h3>Tuỳ chỉnh</h3>
+        <h3><i data-i="wand"></i>Tuỳ chỉnh</h3>
         <div class="slider"><label>Bo góc <b id="ap-radius-val">Theo chủ đề</b></label>
           <input id="ap-radius" type="range" min="0" max="28" step="1" value="14"></div>
         <label>Cỡ chữ
@@ -285,14 +301,14 @@ Mẹo:
             <option value="Georgia, serif">Georgia</option>
             <option value='"Cascadia Code", Consolas, monospace'>Consolas</option>
           </select></label>
-        <button id="ap-reset" class="ghost">↺ Đặt lại giao diện</button>
+        <button id="ap-reset" class="ghost"><i data-i="reset"></i>Đặt lại giao diện</button>
       </div>
       <div class="card">
-        <h3>Ảnh nền riêng</h3>
+        <h3><i data-i="image"></i>Ảnh nền riêng</h3>
         <div class="wall-preview" id="wall-preview">Chưa có ảnh nền</div>
         <div class="row wrap" style="margin-top:10px">
-          <label class="btn">🖼️ Chọn ảnh <input type="file" id="wall-file" accept="image/*" hidden></label>
-          <button id="wall-remove" class="ghost">✕ Bỏ ảnh nền</button>
+          <label class="btn"><i data-i="image"></i>Chọn ảnh <input type="file" id="wall-file" accept="image/*" hidden></label>
+          <button id="wall-remove" class="ghost"><i data-i="close"></i>Bỏ ảnh nền</button>
         </div>
         <div class="slider"><label>Làm tối/sáng ảnh để chữ dễ đọc <b id="wall-dim-val">45%</b></label>
           <input id="wall-dim" type="range" min="0" max="90" step="5" value="45"></div>
@@ -300,11 +316,31 @@ Mẹo:
         <p class="muted small">Ảnh được tự thu nhỏ và lưu trong máy, không gửi đi đâu.</p>
       </div>
       <div class="card">
-        <h3>Hiệu năng &amp; linh vật</h3>
+        <h3><i data-i="gauge"></i>Hiệu năng &amp; linh vật</h3>
         <label class="check"><input id="ap-lite" type="checkbox"> Chế độ nhẹ: tắt kính mờ, đổ bóng, chuyển động (cho máy yếu)</label>
         <label class="check"><input id="ap-mink" type="checkbox" checked> Hiện linh vật Mink</label>
-        <button id="btn-shortcut" class="ghost hidden">🖥️ Tạo lối tắt ngoài Desktop</button>
+        <button id="btn-shortcut" class="ghost hidden"><i data-i="monitor"></i>Tạo lối tắt ngoài Desktop</button>
         <div class="empty"><img class="mink-img" src="/static/mink/nghi.webp" alt="Mink"><span class="muted small">Mink sẽ báo cho bạn khi xong việc hoặc gặp lỗi.</span></div>
+      </div>
+    </div>
+    <div class="appearance">
+      <div class="card" id="keys-card">
+        <h3><i data-i="key"></i>Giọng đọc cao cấp (API key)</h3>
+        <p class="muted small">Không bắt buộc. Thêm key của bạn để mở khoá thêm hàng chục giọng tiếng Việt chất lượng cao
+          (giọng 3 miền Bắc – Trung – Nam, giọng già/trẻ, giọng nhân bản). Key chỉ lưu trong máy này.</p>
+        <div id="keys-list"></div>
+      </div>
+      <div class="card">
+        <h3><i data-i="keyboard"></i>Phím tắt</h3>
+        <table class="keys-table">
+          <tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>Tạo giọng nói</td></tr>
+          <tr><td><kbd>Alt</kbd> + <kbd>N</kbd></td><td>Nghe thử giọng</td></tr>
+          <tr><td><kbd>Ctrl</kbd> + <kbd>L</kbd></td><td>Mở thư viện giọng</td></tr>
+          <tr><td><kbd>Ctrl</kbd> + <kbd>O</kbd></td><td>Nhập file văn bản / phụ đề</td></tr>
+          <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd></td><td>Xem văn bản sẽ đọc</td></tr>
+          <tr><td><kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>6</kbd></td><td>Chuyển tab</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Đóng cửa sổ / thư viện</td></tr>
+        </table>
       </div>
     </div>
   </section>
@@ -312,12 +348,25 @@ Mẹo:
   <!-- ============ LỊCH SỬ ============ -->
   <section id="tab-history" class="panel">
     <div class="card">
-      <div class="row"><h3>Các bản đã tạo</h3><span class="spacer"></span><button id="btn-refresh" class="ghost">↻ Làm mới</button></div>
+      <div class="row"><h3><i data-i="clock"></i>Các bản đã tạo</h3><span class="spacer"></span><button id="btn-refresh" class="ghost"><i data-i="refresh"></i>Làm mới</button></div>
       <div id="history-list" class="history"></div>
     </div>
   </section>
 </main>
 
+<div id="lib" class="lib hidden" role="dialog" aria-label="Thư viện giọng">
+  <div class="lib-card">
+    <div class="lib-head">
+      <h3><i data-i="users"></i>Thư viện giọng <span class="muted small" id="lib-count"></span></h3>
+      <span class="spacer"></span>
+      <label class="lib-search"><i data-i="search"></i><input id="lib-q" type="search" placeholder="Tìm giọng: bé, ông, miền Nam, MC…"></label>
+      <button class="ghost" id="lib-close" title="Đóng (Esc)"><i data-i="close"></i></button>
+    </div>
+    <div class="lib-filters" id="lib-filters"></div>
+    <p class="muted small lib-for" id="lib-for"></p>
+    <div class="lib-grid" id="lib-grid"></div>
+  </div>
+</div>
 <div id="busy" class="busy hidden">
   <div class="busy-card">
     <img class="mink-img" src="/static/mink/doc.webp" alt="">
@@ -325,7 +374,7 @@ Mẹo:
     <p id="busy-text">Đang xử lý…</p>
     <div class="bar"><div id="busy-bar"></div></div>
     <p class="muted small" id="busy-pct"></p>
-    <button id="busy-cancel" class="ghost hidden">✕ Huỷ</button>
+    <button id="busy-cancel" class="ghost hidden"><i data-i="close"></i>Huỷ</button>
   </div>
 </div>
 <div id="toast" class="toast hidden"></div>

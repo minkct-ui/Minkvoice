@@ -189,3 +189,44 @@ def to_vtt(cues: list[Cue], line_chars: int = 42, show_speaker: bool = False) ->
             text = f"<v {c.speaker}>{text}"
         out.append(f"{_ts(c.start, '.')} --> {_ts(c.end, '.')}\n{text}\n")
     return "\n".join(out)
+
+
+_TIME_RE = re.compile(
+    r"(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[,.](\d{1,3})")
+
+
+def _ms(h, m, s, frac) -> int:
+    return ((int(h or 0) * 60 + int(m)) * 60 + int(s)) * 1000 + int((frac + "00")[:3])
+
+
+def parse_subtitles(text: str) -> list[tuple[int, int, str]]:
+    """Đọc file SRT / VTT -> [(bắt đầu ms, kết thúc ms, lời)]. Không phải phụ đề -> []."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    cues: list[tuple[int, int, str]] = []
+    cur: list[str] | None = None
+    start = end = 0
+    for line in lines + [""]:
+        m = _TIME_RE.search(line)
+        if m:
+            if cur:
+                cues.append((start, end, " ".join(cur)))
+            start, end = _ms(*m.group(1, 2, 3, 4)), _ms(*m.group(5, 6, 7, 8))
+            cur = []
+        elif cur is not None:
+            s = line.strip()
+            if not s:
+                if cur:
+                    cues.append((start, end, " ".join(cur)))
+                cur = None
+            else:
+                s = re.sub(r"<v(?:\.[^\s>]*)?\s+([^>]+)>", r"\1: ", s)  # VTT <v Tên> -> "Tên: "
+                cur.append(re.sub(r"<[^>]+>|\{\\[^}]*\}", "", s))  # bỏ thẻ <i>, <v Tên>, {\an8}
+    # SRT hợp lệ cần ít nhất 1 mốc thời gian và chiếm phần lớn văn bản
+    cues = [(s, e, t.strip()) for s, e, t in cues if t.strip()]
+    return sorted(cues, key=lambda c: c[0])
+
+
+def looks_like_subtitles(text: str) -> bool:
+    head = text.lstrip("﻿ \n")[:400]
+    return bool(_TIME_RE.search(head)) and (head.startswith("WEBVTT") or re.match(r"^\d+\s*\n", head) is not None
+                                             or _TIME_RE.match(head) is not None)

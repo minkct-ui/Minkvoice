@@ -1,52 +1,64 @@
 # MinkVoice — Văn bản thành giọng nói tiếng Việt cho video
 
-Ứng dụng chạy trên máy tính của bạn (giao diện web tiếng Việt):
-dán kịch bản → chọn giọng → nhận **file giọng đọc + phụ đề** → **ghép thẳng vào video** hoặc **tạo video từ ảnh** cho TikTok / YouTube / Reels.
+Phần mềm Windows (chạy được cả macOS/Linux) có giao diện tiếng Việt và linh vật **Mink**:
+dán kịch bản → chọn giọng → nhận **giọng đọc + phụ đề** → **ghép thẳng vào video**, **tạo video từ ảnh**,
+hoặc **lồng tiếng theo file phụ đề SRT**.
 
 ## Tính năng
 
 | | |
 |---|---|
-| 🎙️ **Giọng neural tiếng Việt miễn phí** | Hoài My (nữ), Nam Minh (nam) của Microsoft Edge, cùng 4 giọng đa ngôn ngữ (thử nghiệm). Google làm dự phòng, eSpeak chạy offline nếu máy có cài. |
-| 🎚️ **Chỉnh giọng** | Tốc độ, cao độ, âm lượng; nút “Nghe thử giọng”. |
-| 🔢 **Chuẩn hoá tiếng Việt** | Tự đọc đúng số, ngày tháng, giờ, tiền (`2.490.000đ`, `50k`, `$20`), %, đơn vị (`km/h`, `m2`, `°C`), số điện thoại, viết tắt (`TP.HCM`, `UBND`, `v.v.`), số La Mã. Có nút *Xem văn bản sẽ đọc* để kiểm tra trước. |
-| 📖 **Từ điển phát âm** | Tự dạy cách đọc tên riêng, thương hiệu, từ tiếng Anh (`YouTube → diu túp`). Có thể xuất ra file / nhập lại. |
-| 🎭 **Hội thoại nhiều giọng** | Viết `Nam: …`, `Nữ: …`, `Người dẫn: …`, mỗi nhân vật một giọng và một tốc độ riêng. |
-| ⏸️ **Ngắt nghỉ** | `[ngắt 0.5s]`, `[ngắt 1s]`, `[ngắt 500ms]`; dòng trống giữa hai đoạn tạo một nhịp nghỉ. |
-| 💬 **Phụ đề tự động** | SRT và VTT căn thời gian theo từng từ. Phụ đề hiện chữ gốc (`15/8`, không phải “mười lăm tháng tám”); có thể chọn độ dài câu cho video dọc. |
-| 🎬 **Ghép vào video** | Thêm giọng đọc vào video có sẵn: chỉnh âm lượng tiếng gốc, thêm nhạc nền, **tự giảm nhạc khi có giọng (ducking)**, đặt độ trễ, in phụ đề lên hình hoặc dùng phụ đề rời. |
-| 🖼️ **Video từ ảnh** | Từ 1 ảnh (hoặc màu nền), giọng đọc và phụ đề, tạo video 9:16 / 16:9 / 1:1 / 4:5, có hiệu ứng zoom chậm và nhạc nền. |
-| 📦 **Xuất file cho dựng phim** | MP3 / WAV / M4A, cân bằng âm lượng chuẩn -16 LUFS, tách **từng đoạn thành file riêng** để đặt theo từng cảnh, tải trọn bộ ZIP. |
-| 🕘 **Lịch sử** | Nghe lại, tải lại, mở lại văn bản cũ. Đoạn đã đọc được lưu cache nên sửa vài câu rồi tạo lại sẽ rất nhanh. |
-| 📄 **Mẫu kịch bản** | Quảng cáo, tin tức, review phim, hội thoại, kể chuyện, video hướng dẫn. |
+| 🎧 **Thư viện ~90 giọng** | Lọc theo **nam / nữ**, **trẻ em / thanh niên / trung niên / cao tuổi**, **Bắc / Trung / Nam**, miễn phí hay cao cấp; tìm kiếm, ★ yêu thích, nghe thử ngay trên thẻ giọng. |
+| 🆓 **37 giọng miễn phí** | Hoài My, Nam Minh (Microsoft Edge neural, đọc tiếng Việt tốt nhất trong nhóm miễn phí), **22 giọng nhân vật** dựng từ hai giọng này: bé gái, bé trai, thiếu nữ, MC nam/nữ, cô giáo, người mẹ, chú trung niên, người kể chuyện, ông cụ, bà cụ, loa phường, radio, điện thoại, robot, sóc chuột, quái vật, kể chuyện ma, thì thầm… cùng 12 giọng đa ngôn ngữ (vai người nước ngoài) và Google Dịch dự phòng. |
+| 💎 **Giọng cao cấp (tuỳ chọn, cần API key của bạn)** | **FPT.AI**: 9 giọng bản xứ 3 miền (Ban Mai, Lê Minh, Mỹ An, Gia Huy, Lan Nhi, Minh Quang…). **Google Cloud**: ~40 giọng vi-VN (Chirp 3 HD, Neural2, WaveNet). **ElevenLabs**: kho giọng lớn và giọng nhân bản của riêng bạn. Danh sách giọng tự tải khi nhập key. |
+| 🪄 **Hiệu ứng giọng** | 16 hiệu ứng (trẻ em, người già, trầm ấm, phát thanh viên, radio, điện thoại, loa phường, hội trường, hang động, robot, thì thầm…) áp được cho **mọi** giọng, kể cả giọng cao cấp. Không làm lệch phụ đề. |
+| 🎚️ **Chỉnh giọng** | Tốc độ, cao độ, âm lượng; nghe thử. |
+| 🔢 **Chuẩn hoá tiếng Việt** | Đọc đúng số, ngày tháng, giờ, tiền (`2.490.000đ`, `50k`, `$20`), %, đơn vị (`km/h`, `m2`, `°C`), khoảng (`18-24°C`), viết tắt (`TP.HCM`, `UBND`), số La Mã. Nút *Xem văn bản sẽ đọc* để kiểm tra trước. |
+| 📖 **Từ điển phát âm** | Dạy cách đọc tên riêng, thương hiệu, từ tiếng Anh. Xuất / nhập file. |
+| 🎭 **Hội thoại nhiều giọng** | `Nam: …`, `Nữ: …`, `Bé: …`, `Ông: …` — mỗi nhân vật chọn giọng từ thư viện. |
+| 🎬 **Lồng tiếng theo phụ đề** | Nhập / kéo thả file **.srt / .vtt**: mỗi câu đọc **đúng mốc thời gian**, câu dài hơn khoảng trống tự đọc nhanh hơn (tối đa 1,2–1,75×). Hỗ trợ `Tên: lời` để mỗi nhân vật một giọng. |
+| 📥 **Nhập file** | .txt (UTF-8, UTF-16, bảng mã Windows cũ), .docx (Word), .srt, .vtt, .md — bấm *Nhập file* hoặc kéo thả vào ô văn bản. |
+| 💬 **Phụ đề tự động** | SRT / VTT căn theo từng từ, giữ chữ gốc (`15/8`); chọn độ dài câu cho video dọc. |
+| 🎞️ **Ghép vào video** | Âm lượng tiếng gốc, nhạc nền, **ducking**, độ trễ, phụ đề in lên hình (phông Việt kèm sẵn) hoặc rời; giới hạn 1080p/720p cho máy yếu; tự dùng card đồ hoạ NVIDIA/Intel/AMD nếu có. |
+| 🖼️ **Video từ ảnh** | 9:16 / 16:9 / 1:1 / 4:5, nền mờ, zoom chậm, nhạc nền. |
+| 📦 **Xuất cho dựng phim** | MP3 / WAV / M4A, -16 LUFS, tách từng đoạn, ZIP trọn bộ. |
+| 🎨 **11 chủ đề + bộ icon riêng** | Đêm, Việt Nam, Sen & Lúa, Kawaii, Đêm sao, Hoàng hôn Anime, Neon Cyber, Neumorphism, Hoàng hôn núi, Kính trong, Pastel — mỗi chủ đề có màu, phông và **bộ icon SVG phong cách riêng** (sao vàng, lấp lánh, phát sáng neon, huy hiệu nổi, kính mờ…). Ảnh nền riêng, bo góc, cỡ chữ, chế độ nhẹ. |
+| ⌨️ **Phím tắt** | `Ctrl+Enter` tạo giọng · `Alt+N` nghe thử · `Ctrl+L` thư viện giọng · `Ctrl+O` nhập file · `Ctrl+Shift+P` xem văn bản sẽ đọc · `Alt+1…6` chuyển tab. |
+| 🕘 **Lịch sử & cache** | Nghe/tải/mở lại; câu đã đọc được lưu cache (tự dọn khi quá 400 MB). |
 
-## Cài đặt & chạy
+## Cài đặt trên Windows
 
-Cần có:
-1. **Python 3.10+**: <https://www.python.org/downloads/> (trên Windows nhớ tick *Add Python to PATH*)
-2. **ffmpeg**:
-   - Windows: mở PowerShell và chạy `winget install ffmpeg`
-   - macOS: `brew install ffmpeg`
-   - Ubuntu: `sudo apt install ffmpeg`
-3. Kết nối Internet (giọng Edge/Google đọc trên máy chủ).
+**Cách 1 — bản đóng gói sẵn (khuyên dùng):** giải nén `MinkVoice-windows-portable.zip`, bấm đúp `MinkVoice.exe`.
+Không cần cài Python hay ffmpeg (đã kèm). Lần đầu Windows SmartScreen có thể cảnh báo vì phần mềm chưa ký số:
+bấm *More info → Run anyway*. Bản portable lưu dữ liệu ngay trong thư mục `data/` cạnh exe; xoá file `portable.txt`
+để lưu vào `%LOCALAPPDATA%\MinkVoice`. Trong tab *Cài đặt* có nút tạo lối tắt ngoài Desktop.
 
-Chạy:
-- **Windows**: bấm đúp `run.bat`
-- **macOS / Linux**: `./run.sh`
+**Cách 2 — tự đóng gói:** đẩy mã lên GitHub, workflow `.github/workflows/windows.yml` tự build exe + bản cài đặt (Inno Setup).
+Hoặc trên máy Windows: `pip install -r requirements.txt pyinstaller` rồi `pyinstaller packaging/MinkVoice.spec`.
 
-Lần chạy đầu tiên script tự cài thư viện, sau đó trình duyệt tự mở <http://127.0.0.1:8000>.
+**Cách 3 — chạy từ mã nguồn:** cài Python 3.10+ và ffmpeg (`winget install ffmpeg`), bấm đúp `run.bat`.
 
-Cách chạy thủ công:
+Cần Internet cho giọng Edge/Google/cao cấp. Không có mạng vẫn dùng được ghép video, video từ ảnh, lịch sử.
 
-```bash
-pip install -r requirements.txt
-python -m minkvoice.server            # --port 8000 --host 0.0.0.0 --no-browser
-```
+### Giọng cao cấp (không bắt buộc)
 
-> Muốn dùng trên điện thoại trong cùng mạng WiFi: chạy với `--host 0.0.0.0` rồi mở `http://<IP-máy-tính>:8000`.
+Vào tab **Cài đặt → Giọng đọc cao cấp (API key)**, dán key rồi bấm *Lưu & kiểm tra*. Key chỉ lưu trong máy
+(`config.json` ở thư mục dữ liệu) và chỉ gửi tới chính dịch vụ đó.
 
-Dữ liệu (âm thanh, video, cache) nằm trong thư mục `data/`. Có thể đổi chỗ lưu bằng biến môi trường `MINKVOICE_DATA`.
-Nếu mạng phải đi qua proxy, đặt biến `MINKVOICE_PROXY=http://...`.
+| Dịch vụ | Lấy key | Gói miễn phí (tham khảo) |
+|---|---|---|
+| FPT.AI | console.fpt.ai | ~100.000 ký tự/tháng |
+| Google Cloud TTS | console.cloud.google.com → bật *Text-to-Speech API* → tạo API key | 1 triệu ký tự/tháng WaveNet/Neural2 |
+| ElevenLabs | elevenlabs.io → Settings → API keys | 10.000 ký tự/tháng |
+
+## Tối ưu & hiệu năng
+
+- Cửa sổ dùng **WebView2 có sẵn trong Windows** (không nhúng Chromium riêng): phần xử lý khởi động ~1,5 giây và chỉ dùng **~50 MB RAM khi nghỉ** (chưa tính WebView2 do Windows quản lý; số đo trên máy thử).
+- Đọc song song 4 khúc (2 khúc với FPT/ElevenLabs), ghép âm thanh **ghi thẳng ra đĩa** — văn bản 33.000 ký tự (1 giờ âm thanh) dùng tối đa ~90 MB RAM.
+- Cân bằng âm lượng bằng đo EBU R128 một lượt + chỉnh tuyến tính và chặn đỉnh: 1 giờ âm thanh xử lý trong **~40 giây** thay vì 200 giây (số đo trên máy thử, không tính thời gian tải giọng từ mạng).
+- ffmpeg chạy ở **mức ưu tiên thấp** nên máy vẫn mượt khi đang xuất video; video tự dùng NVENC / Quick Sync / AMF nếu có.
+- Mọi tác vụ dài đều có **thanh tiến độ % và nút Huỷ**; app tự tắt khi đóng cửa sổ, không chạy ngầm.
+- Chủ đề, icon, linh vật đều là CSS/SVG/WebP nhỏ; *Chế độ nhẹ* tắt hiệu ứng kính mờ và chuyển động cho máy yếu.
 
 ## Cách viết kịch bản
 
@@ -55,19 +67,12 @@ Chào mừng các bạn quay lại kênh! Hôm nay ngày 15/8, giá chỉ 99.000
 [ngắt 1s]
 Nữ: Anh ơi, cuối tuần này mình đi đâu chơi nhỉ?
 Nam: Đi Đà Lạt đi em, bay khoảng 1 tiếng thôi.
+Bé: Con cũng muốn đi!
 
 Người dẫn: Và thế là chuyến đi bắt đầu...
 ```
 
-- Bật **Hội thoại nhiều giọng** để dùng `Tên: lời thoại`. Tên nhân vật đặt trong bảng bên phải.
-- Dòng trống tạo một nhịp nghỉ (chỉnh độ dài ở mục *Nghỉ giữa các đoạn*).
-
-## Quy trình ghép video gợi ý
-
-1. Viết kịch bản, chọn giọng, bấm **Tạo giọng nói**, nghe lại và bấm vào từng câu phụ đề để kiểm tra.
-2. Có câu đọc sai thì thêm từ vào **Từ điển phát âm** rồi tạo lại (các câu không đổi được lấy từ cache nên rất nhanh).
-3. Bấm **Ghép vào video →**, tải video lên, thêm nhạc nền nếu cần, bấm **Ghép video**.
-4. Nếu dùng CapCut / Premiere: tải **WAV** và **SRT** (hoặc ZIP từng đoạn) rồi kéo vào timeline.
+Lồng tiếng phim / video có sẵn phụ đề: chỉ cần nhập file `.srt` — app tự nhận ra và chuyển sang chế độ lồng tiếng.
 
 ## Cấu trúc mã nguồn
 
@@ -75,22 +80,28 @@ Người dẫn: Và thế là chuyến đi bắt đầu...
 minkvoice/
   normalize.py   Chuẩn hoá tiếng Việt (số → chữ, ngày, tiền, viết tắt…)
   script.py      Phân tích kịch bản: đoạn, [ngắt], hội thoại nhiều giọng
-  engines.py     Bộ máy đọc: Edge, Google, eSpeak, Demo
-  subtitles.py   Chia câu phụ đề, căn thời gian theo từ, xuất SRT/VTT
-  audio.py       ffmpeg: giải mã, ghép, chuẩn hoá âm lượng, xuất file
-  pipeline.py    Quy trình văn bản → giọng nói + phụ đề, cache, lịch sử
+  engines.py     Bộ máy đọc: Edge, Google, eSpeak, dịch vụ cloud, Demo
+  cloud.py       Google Cloud TTS, FPT.AI, ElevenLabs (chỉ dùng thư viện chuẩn)
+  voices.py      Thư viện giọng + giọng nhân vật (giới tính, tuổi, vùng miền)
+  config.py      Lưu API key trên máy
+  importer.py    Nhập .txt/.docx/.srt/.vtt
+  subtitles.py   Phụ đề: chia câu, căn thời gian, đọc/ghi SRT/VTT
+  audio.py       ffmpeg: giải mã, hiệu ứng giọng, cân bằng âm lượng, xuất file
+  pipeline.py    Văn bản/phụ đề → giọng nói, cache, lịch sử
   video.py       Ghép video, ducking, phụ đề ASS, video từ ảnh
-  server.py      API FastAPI + phục vụ giao diện
-  static/        Giao diện web (HTML/CSS/JS thuần)
+  server.py      API FastAPI + cửa sổ ứng dụng
+  selftest.py    Tự kiểm tra (MinkVoice.exe --selftest)
+  static/        Giao diện (HTML/CSS/JS thuần, icons.js, linh vật Mink)
+packaging/       PyInstaller spec, Inno Setup
 tests/           Kiểm thử (pytest)
 ```
 
-Chạy kiểm thử: `pip install pytest && python -m pytest -q`.
-Chạy thử không cần Internet (giọng đọc được thay bằng tiếng bíp): `MINKVOICE_FAKE=1 python -m minkvoice.server`.
+Kiểm thử: `python -m pytest -q`. Chạy thử không cần Internet: `MINKVOICE_FAKE=1 python -m minkvoice`.
 
 ## Lưu ý
 
-- Giọng **Edge** dùng dịch vụ đọc miễn phí của trình duyệt Microsoft Edge, không phải API chính thức nên có thể bị giới hạn hoặc thay đổi bất cứ lúc nào. Nếu làm thương mại số lượng lớn, nên chuyển sang **Azure Speech** (cùng giọng, có hợp đồng, có thêm phong cách cảm xúc) hoặc nhà cung cấp Việt Nam như **FPT.AI, Viettel AI, Zalo AI** (nhiều giọng vùng miền hơn). Nhờ `engines.py` tách riêng, chỉ cần thêm một hàm engine mới.
+- Giọng **Edge** dùng dịch vụ đọc miễn phí của trình duyệt Microsoft Edge, không phải API chính thức nên có thể bị giới hạn hoặc thay đổi. Làm thương mại số lượng lớn nên dùng giọng cao cấp (FPT.AI, Google Cloud…) hoặc Azure Speech.
+- Giọng nhân vật (trẻ em, người già…) được tạo bằng xử lý âm thanh trên giọng gốc nên chưa tự nhiên bằng giọng thật của dịch vụ cao cấp.
 - Không dùng giọng nói để mạo danh người thật.
 
 ---

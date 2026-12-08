@@ -23,6 +23,10 @@ class TTSError(RuntimeError):
     pass
 
 
+class TTSFatal(TTSError):
+    """Lỗi không nên thử lại (thiếu/sai API key, hết hạn mức)."""
+
+
 @dataclass
 class SynthResult:
     audio: bytes
@@ -160,14 +164,43 @@ def _demo_sync(text: str, voice: Voice) -> SynthResult:
     return SynthResult(wav, timings, needs_post=False)
 
 
+CLOUD_ENGINES = {"gcloud": ("google", "Google Cloud"), "fpt": ("fpt", "FPT.AI"), "eleven": ("elevenlabs", "ElevenLabs")}
+
+
+def _cloud_sync(text: str, voice: Voice) -> SynthResult:
+    from . import cloud, config
+
+    service, label = CLOUD_ENGINES[voice.engine]
+    key = config.get_key(service)
+    if not key:
+        raise TTSFatal(f"Chưa nhập API key {label}. Mở tab Giao diện → API key giọng đọc để thêm.")
+    if not voice.voice:
+        raise TTSFatal(f"Hãy chọn một giọng {label} cụ thể trong thư viện giọng.")
+    try:
+        if voice.engine == "gcloud":
+            data = cloud.google_synth(text, voice.voice, key)
+        elif voice.engine == "fpt":
+            data = cloud.fpt_synth(text, voice.voice, key)
+        else:
+            data = cloud.eleven_synth(text, voice.voice, key)
+    except cloud.CloudError as exc:
+        msg = str(exc)
+        fatal = any(c in msg for c in ("(401)", "(403)", "(402)", "API key"))
+        raise (TTSFatal if fatal else TTSError)(msg) from exc
+    # tốc độ / cao độ / âm lượng chỉnh tại máy bằng ffmpeg -> mọi dịch vụ đều chỉnh được như nhau
+    return SynthResult(data, [], needs_post=True)
+
+
 async def synthesize(text: str, voice: Voice, attempts: int = 3) -> SynthResult:
     """Tổng hợp giọng, tự thử lại khi mạng chập chờn (1.5s, 4s)."""
     delay = 1.5
     for i in range(attempts):
         try:
             return await _synthesize_once(text, voice)
+        except TTSFatal:
+            raise
         except TTSError:
-            if i == attempts - 1 or voice.engine not in ("edge", "google"):
+            if i == attempts - 1 or voice.engine not in ("edge", "google", *CLOUD_ENGINES):
                 raise
             await asyncio.sleep(delay)
             delay *= 2.5
@@ -183,4 +216,6 @@ async def _synthesize_once(text: str, voice: Voice) -> SynthResult:
         return await asyncio.to_thread(_espeak_sync, text, voice)
     if voice.engine == "demo":
         return await asyncio.to_thread(_demo_sync, text, voice)
+    if voice.engine in CLOUD_ENGINES:
+        return await asyncio.to_thread(_cloud_sync, text, voice)
     raise TTSError(f"Không biết engine '{voice.engine}'")

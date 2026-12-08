@@ -17,12 +17,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, pipeline, tasks
+from . import __version__, cloud, config, importer, pipeline, tasks
+from . import voices as voice_catalog
 from .audio import FFmpegError, video_encoder
 from .engines import TTSError, available_engines
 from .normalize import apply_custom_dict, normalize as normalize_text
 from .paths import DATA_DIR, FROZEN, IS_WINDOWS, LOG_FILE, STATIC_DIR, VIDEOS_DIR, create_desktop_shortcut, open_in_explorer
 from .script import PAUSE_RE, Voice
+from .subtitles import looks_like_subtitles
 from .video import SubStyle, merge_into_video, video_from_image
 
 log = logging.getLogger("minkvoice")
@@ -37,6 +39,7 @@ class VoiceIn(BaseModel):
     rate: int = Field(0, ge=-50, le=100)
     pitch: int = Field(0, ge=-50, le=50)
     volume: int = Field(0, ge=-50, le=50)
+    fx: str = Field("", max_length=30)
 
 
 class SpeakerIn(VoiceIn):
@@ -64,6 +67,8 @@ class TTSIn(BaseModel):
     sub_max_chars: int = Field(80, ge=20, le=200)
     show_speaker: bool = False
     preview: bool = False
+    dub: str = Field("auto", pattern="^(auto|on|off)$")
+    dub_max_speed: float = Field(1.35, ge=1.0, le=2.0)
 
 
 class NormalizeIn(BaseModel):
@@ -112,7 +117,51 @@ def shortcut(request: Request):
 
 @app.get("/api/voices")
 def voices():
-    return {"engines": available_engines()}
+    return {"engines": available_engines(), "voices": voice_catalog.catalog(), "fx": voice_catalog.fx_list(),
+            "ages": voice_catalog.AGE, "regions": voice_catalog.REGION}
+
+
+@app.get("/api/keys")
+def get_keys():
+    return {"services": config.masked_keys()}
+
+
+class KeyIn(BaseModel):
+    service: str
+    key: str = Field("", max_length=400)
+
+
+@app.post("/api/keys")
+def set_key(body: KeyIn):
+    if body.service not in config.KEY_SERVICES:
+        return JSONResponse({"error": "Dịch vụ không hợp lệ"}, status_code=400)
+    config.set_key(body.service, body.key)
+    voice_catalog.clear_cache()
+    if not body.key.strip():
+        return {"ok": True, "message": "Đã xoá API key."}
+    try:  # kiểm tra key ngay để báo cho người dùng
+        if body.service == "google":
+            n = len(cloud.google_voices(body.key.strip()))
+            msg = f"Key hợp lệ — {n} giọng tiếng Việt."
+        elif body.service == "elevenlabs":
+            n = len(cloud.eleven_voices(body.key.strip()))
+            msg = f"Key hợp lệ — {n} giọng trong tài khoản."
+        else:
+            cloud.fpt_synth("Xin chào.", "banmai", body.key.strip(), poll_timeout=40)
+            msg = "Key hợp lệ — đã tạo thử giọng Ban Mai."
+        return {"ok": True, "message": msg}
+    except cloud.CloudError as exc:
+        return {"ok": False, "message": f"Đã lưu, nhưng kiểm tra chưa được: {exc}"}
+
+
+@app.post("/api/import")
+async def import_file(file: UploadFile = File(...)):
+    data = await file.read(importer.MAX_BYTES + 1)
+    try:
+        text = importer.extract_text(file.filename or "", data)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return {"text": text, "name": file.filename, "subtitles": looks_like_subtitles(text)}
 
 
 @app.post("/api/ping")
@@ -126,7 +175,11 @@ def preview_normalize(body: NormalizeIn):
     d = _dict(body.custom_dict)
     fn = (lambda t: normalize_text(t, d)) if body.normalize else (lambda t: apply_custom_dict(t, d))
     lines = []
+    subs = looks_like_subtitles(body.text)
     for line in body.text.split("\n"):
+        if subs and ("-->" in line or line.strip().isdigit() or line.strip() == "WEBVTT"):
+            lines.append(line)  # giữ nguyên số thứ tự / mốc thời gian phụ đề
+            continue
         parts, pos = [], 0
         for m in PAUSE_RE.finditer(line):  # giữ nguyên thẻ [ngắt ...]
             parts += [fn(line[pos:m.start()]), m.group(0)]
@@ -151,6 +204,8 @@ def _tts_request(body: TTSIn) -> pipeline.TTSRequest:
         sub_max_chars=body.sub_max_chars,
         show_speaker=body.show_speaker,
         preview=body.preview,
+        dub=body.dub,
+        dub_max_speed=body.dub_max_speed,
     )
 
 

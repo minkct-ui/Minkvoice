@@ -6,7 +6,6 @@ const store = {
   set: (k, v) => localStorage.setItem('mv.' + k, JSON.stringify(v)),
 };
 
-let ENGINES = [];
 let currentJob = null;
 
 /* ---------------- tiện ích ---------------- */
@@ -76,25 +75,77 @@ function showTab(name) {
 $$('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
 /* ---------------- giọng đọc ---------------- */
-function voiceOptions(selected) {
-  return ENGINES.map(e => `<optgroup label="${e.name}">` +
-    e.voices.map(v => {
-      const val = `${e.id}|${v.id}`;
-      return `<option value="${val}" ${val === selected ? 'selected' : ''}>${v.name}</option>`;
-    }).join('') + '</optgroup>').join('');
+let VOICES = [], VMAP = {}, FXS = [], AGES = {}, REGIONS = {};
+const DEFAULT_VOICE = 'edge|vi-VN-HoaiMyNeural';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const vget = id => VMAP[id] || VMAP[DEFAULT_VOICE] || VOICES[0];
+function avatarIcon(v) {
+  if (v.fx === 'robot') return 'robot';
+  if (v.age === 'tre_em') return 'child';
+  if (v.age === 'cao_tuoi') return 'elder';
+  if (v.region === 'khac' && v.engine === 'edge') return 'globe';
+  return 'person';
 }
-function splitVoice(val) {
-  const [engine, ...rest] = (val || 'edge|vi-VN-HoaiMyNeural').split('|');
-  return { engine, voice: rest.join('|') };
+const avatar = v => `<span class="avatar ${v.gender}">${icon(avatarIcon(v))}</span>`;
+const stars = n => `<span class="stars" title="Chất lượng tiếng Việt">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+function vtags(v) {
+  return [v.gender === 'nu' ? 'Nữ' : 'Nam', AGES[v.age], REGIONS[v.region]]
+    .filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('') +
+    (v.tier === 'key' ? `<span class="tag key">${v.locked ? 'Cần API key' : 'Cao cấp'}</span>` : '') +
+    v.tags.map(t => `<span class="tag key">${t}</span>`).join('');
+}
+/* tham số gửi lên máy chủ: giọng gốc + chỉnh của giọng nhân vật + chỉnh của người dùng */
+function voiceReq(id, rate = 0, pitch = 0, volume = 0, fx = 'auto') {
+  const v = vget(id);
+  return {
+    engine: v.engine, voice: v.voice, volume,
+    rate: clamp((v.rate || 0) + rate, -50, 100), pitch: clamp((v.pitch || 0) + pitch, -50, 50),
+    fx: fx === 'auto' ? v.fx : fx,
+  };
+}
+function voiceOptions(selected) {
+  const groups = {};
+  VOICES.filter(v => !v.locked || v.id === selected).forEach(v => (groups[v.group] = groups[v.group] || []).push(v));
+  return Object.entries(groups).map(([g, list]) => `<optgroup label="${escapeHtml(g)}">` + list.map(v =>
+    `<option value="${escapeHtml(v.id)}" ${v.id === selected ? 'selected' : ''}>${escapeHtml(v.name)}${v.age !== 'thanh_nien' ? ' · ' + AGES[v.age] : ''}</option>`
+  ).join('') + '</optgroup>').join('');
+}
+function renderCurrent() {
+  const v = vget($('#voice').value);
+  if (!v) return;
+  $('#voice-current').innerHTML = `${avatar(v)}<div style="flex:1;min-width:0">
+    <div class="vc-name">${escapeHtml(v.name)} ${stars(v.stars)}</div>
+    <div>${vtags(v)}</div><div class="vc-meta">${escapeHtml(v.desc)}</div></div>`;
+  const fxName = (FXS.find(f => f.id === v.fx) || FXS[0] || {}).name || '';
+  $('#fx').options[0].textContent = `Theo giọng đã chọn (${fxName})`;
+}
+function setMainVoice(id) {
+  if (!VMAP[id] || VMAP[id].locked) return;
+  if (![...$('#voice').options].some(o => o.value === id)) $('#voice').innerHTML = voiceOptions(id);
+  $('#voice').value = id;
+  renderCurrent();
+  saveSettings();
 }
 
 async function loadVoices() {
   const data = await api('/api/voices');
-  ENGINES = data.engines;
+  VOICES = data.voices; FXS = data.fx; AGES = data.ages; REGIONS = data.regions;
+  VMAP = Object.fromEntries(VOICES.map(v => [v.id, v]));
   const saved = store.get('settings', {});
-  $('#voice').innerHTML = voiceOptions(saved.voice || 'edge|vi-VN-HoaiMyNeural');
+  let cur = $('#voice').value || saved.voice || DEFAULT_VOICE;
+  if (!VMAP[cur] || VMAP[cur].locked) cur = DEFAULT_VOICE;
+  $('#voice').innerHTML = voiceOptions(cur);
+  $('#fx').innerHTML = `<option value="auto">Theo giọng đã chọn</option>` +
+    FXS.filter(f => f.id).map(f => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join('') +
+    `<option value="">Không hiệu ứng</option>`;
+  $('#fx').value = saved.fx ?? 'auto';
+  if (!$('#fx').value) $('#fx').value = saved.fx === '' ? '' : 'auto';
+  renderCurrent();
   renderSpeakers();
+  if (!$('#lib').classList.contains('hidden')) renderLib();
 }
+$('#voice').addEventListener('change', () => { renderCurrent(); saveSettings(); });
+$('#fx').addEventListener('change', saveSettings);
 
 const sliders = [
   ['rate', v => `${v > 0 ? '+' : ''}${v}%`],
@@ -108,13 +159,16 @@ sliders.forEach(([id, f]) => {
 });
 $('#btn-reset').onclick = () => {
   sliders.forEach(([id]) => { $('#' + id).value = 0; $('#' + id).dispatchEvent(new Event('input')); });
+  $('#fx').value = 'auto'; saveSettings();
 };
 
 /* ---------------- nhân vật hội thoại ---------------- */
 const DEFAULT_SPEAKERS = [
   { name: 'Nữ', voice: 'edge|vi-VN-HoaiMyNeural', rate: 0, pitch: 0 },
   { name: 'Nam', voice: 'edge|vi-VN-NamMinhNeural', rate: 0, pitch: 0 },
-  { name: 'Người dẫn', voice: 'edge|vi-VN-NamMinhNeural', rate: -5, pitch: -4 },
+  { name: 'Người dẫn', voice: 'p|ke-chuyen', rate: 0, pitch: 0 },
+  { name: 'Bé', voice: 'p|be-gai', rate: 0, pitch: 0 },
+  { name: 'Ông', voice: 'p|ong-cu', rate: 0, pitch: 0 },
 ];
 let speakers = store.get('speakers', DEFAULT_SPEAKERS);
 
@@ -122,23 +176,26 @@ function renderSpeakers() {
   const list = $('#speaker-list');
   list.innerHTML = '';
   speakers.forEach((sp, i) => {
+    if (VOICES.length && (!VMAP[sp.voice] || VMAP[sp.voice].locked)) sp.voice = DEFAULT_VOICE;
     const row = document.createElement('div');
     row.className = 'speaker';
     row.innerHTML = `
-      <input value="${sp.name.replace(/"/g, '&quot;')}" placeholder="Tên" title="Tên nhân vật">
+      <input value="${escapeHtml(sp.name)}" placeholder="Tên" title="Tên nhân vật">
       <select title="Giọng">${voiceOptions(sp.voice)}</select>
-      <input type="number" value="${sp.rate}" min="-50" max="100" step="5" title="Tốc độ (%)">
-      <button title="Xoá">✕</button>`;
+      <input type="number" value="${sp.rate}" min="-50" max="100" step="5" title="Chỉnh tốc độ thêm (%)">
+      <button class="ghost" data-a="lib" title="Chọn trong thư viện giọng">${icon('users')}</button>
+      <button class="ghost" data-a="del" title="Xoá">${icon('close')}</button>`;
     const [name, voice, rate] = $$('input, select', row);
     name.oninput = () => { sp.name = name.value; store.set('speakers', speakers); };
     voice.onchange = () => { sp.voice = voice.value; store.set('speakers', speakers); };
     rate.oninput = () => { sp.rate = +rate.value || 0; store.set('speakers', speakers); };
-    $('button', row).onclick = () => { speakers.splice(i, 1); store.set('speakers', speakers); renderSpeakers(); };
+    $('[data-a=lib]', row).onclick = () => openLib(i);
+    $('[data-a=del]', row).onclick = () => { speakers.splice(i, 1); store.set('speakers', speakers); renderSpeakers(); };
     list.appendChild(row);
   });
 }
 $('#btn-add-speaker').onclick = () => {
-  speakers.push({ name: `Nhân vật ${speakers.length + 1}`, voice: 'edge|vi-VN-HoaiMyNeural', rate: 0, pitch: 0 });
+  speakers.push({ name: `Nhân vật ${speakers.length + 1}`, voice: DEFAULT_VOICE, rate: 0, pitch: 0 });
   store.set('speakers', speakers);
   renderSpeakers();
 };
@@ -146,6 +203,135 @@ $('#dialogue').addEventListener('change', () => {
   $('#speakers').classList.toggle('hidden', !$('#dialogue').checked);
   saveSettings();
 });
+
+/* ---------------- thư viện giọng ---------------- */
+const lib = { target: 'main', f: { gender: '', age: '', region: '', tier: '', fav: false }, q: '' };
+let favs = store.get('favs', []);
+const FILTERS = [
+  ['gender', 'Giới tính', [['', 'Tất cả'], ['nu', 'Nữ'], ['nam', 'Nam']]],
+  ['age', 'Độ tuổi', [['', 'Tất cả'], ['tre_em', 'Trẻ em'], ['thanh_nien', 'Thanh niên'], ['trung_nien', 'Trung niên'], ['cao_tuoi', 'Cao tuổi']]],
+  ['region', 'Vùng miền', [['', 'Tất cả'], ['bac', 'Bắc'], ['trung', 'Trung'], ['nam', 'Nam'], ['khac', 'Nước ngoài']]],
+  ['tier', 'Nguồn', [['', 'Tất cả'], ['free', 'Miễn phí'], ['key', 'Cao cấp (API key)']]],
+];
+function openLib(target = 'main') {
+  lib.target = target;
+  $('#lib').classList.remove('hidden');
+  $('#lib-for').textContent = target === 'main' ? 'Chọn giọng đọc chính.'
+    : `Chọn giọng cho nhân vật “${speakers[target].name}”.`;
+  renderLib();
+  setTimeout(() => $('#lib-q').focus(), 50);
+}
+const closeLib = () => { $('#lib').classList.add('hidden'); libAudio.pause(); };
+$('#btn-library').onclick = () => openLib('main');
+$('#lib-close').onclick = closeLib;
+$('#lib').addEventListener('click', e => { if (e.target.id === 'lib') closeLib(); });
+$('#lib-q').addEventListener('input', e => { lib.q = e.target.value; renderLib(); });
+function renderLibFilters() {
+  $('#lib-filters').innerHTML = FILTERS.map(([k, label, opts]) => `<div class="fg"><span>${label}</span>` +
+    opts.map(([v, t]) => `<button data-k="${k}" data-v="${v}" class="${lib.f[k] === v ? 'on' : ''}">${t}</button>`).join('') + '</div>').join('') +
+    `<div class="fg"><button data-k="fav" class="${lib.f.fav ? 'on' : ''}">${icon('star')} Yêu thích</button></div>`;
+  $$('#lib-filters button').forEach(b => b.onclick = () => {
+    if (b.dataset.k === 'fav') lib.f.fav = !lib.f.fav; else lib.f[b.dataset.k] = b.dataset.v;
+    renderLib();
+  });
+}
+const fold = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+function renderLib() {
+  renderLibFilters();
+  const q = fold(lib.q.trim());
+  const cur = lib.target === 'main' ? $('#voice').value : speakers[lib.target]?.voice;
+  const list = VOICES.filter(v =>
+    (!lib.f.gender || v.gender === lib.f.gender) && (!lib.f.age || v.age === lib.f.age) &&
+    (!lib.f.region || v.region === lib.f.region) && (!lib.f.tier || v.tier === lib.f.tier || (lib.f.tier === 'free' && v.tier !== 'key')) &&
+    (!lib.f.fav || favs.includes(v.id)) &&
+    (!q || fold([v.name, v.desc, v.group, AGES[v.age], REGIONS[v.region], v.gender === 'nu' ? 'nữ' : 'nam'].join(' ')).includes(q)));
+  $('#lib-count').textContent = `${list.length} / ${VOICES.length} giọng`;
+  let html = '', group = '';
+  for (const v of list) {
+    if (v.group !== group) { group = v.group; html += `<div class="lib-group">${escapeHtml(group)}</div>`; }
+    const fav = favs.includes(v.id);
+    html += `<div class="vcard ${v.id === cur ? 'sel' : ''} ${v.locked ? 'locked' : ''}" data-id="${escapeHtml(v.id)}">
+      <div class="top">${avatar(v)}<div><div class="nm">${escapeHtml(v.name)}</div>${stars(v.stars)}</div></div>
+      <div>${vtags(v)}</div>
+      <div class="desc">${escapeHtml(v.desc)}</div>
+      <div class="act">${v.locked
+        ? `<button data-a="key">${icon('key')} Nhập API key</button>`
+        : `<button data-a="play" title="Nghe thử">${icon('play')}</button>`}
+        <button data-a="fav" class="fav ${fav ? 'on' : ''}" title="Yêu thích">${icon('star')}</button>
+        ${v.locked ? '' : `<button data-a="use" class="use primary">${icon('check')} Chọn</button>`}</div></div>`;
+  }
+  $('#lib-grid').innerHTML = html || `<div class="lib-empty">Không có giọng nào khớp bộ lọc.</div>`;
+  $$('#lib-grid .vcard').forEach(card => {
+    const id = card.dataset.id;
+    card.querySelectorAll('button').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const a = b.dataset.a;
+      if (a === 'use') pickVoice(id);
+      else if (a === 'fav') { favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; store.set('favs', favs); renderLib(); }
+      else if (a === 'play') previewVoice(id, b);
+      else if (a === 'key') { closeLib(); showTab('look'); const inp = $(`#key-${VMAP[id].service}`); if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); } }
+    });
+    card.ondblclick = () => { if (!VMAP[id].locked) pickVoice(id); };
+  });
+}
+function pickVoice(id) {
+  if (lib.target === 'main') setMainVoice(id);
+  else { speakers[lib.target].voice = id; store.set('speakers', speakers); renderSpeakers(); }
+  closeLib();
+  toast(`Đã chọn giọng “${VMAP[id].name}”.`, true);
+}
+const libAudio = new Audio();
+let libPlaying = null;
+async function previewVoice(id, btn) {
+  if (libPlaying === id && !libAudio.paused) { libAudio.pause(); btn.innerHTML = icon('play'); return; }
+  const v = VMAP[id];
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner small"></span>';
+  try {
+    const text = `Xin chào, mình là ${v.name}. Đây là giọng đọc thử của MinkVoice, hôm nay ngày 15/8, giá chỉ 99.000đ.`;
+    const meta = await api('/api/tts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildRequest(text, { voice: voiceReq(id), preview: true, dialogue: false, fmt: 'mp3', split_files: false, dub: 'off' })),
+    });
+    $$('#lib-grid [data-a=play]').forEach(b => { b.innerHTML = icon('play'); });
+    libAudio.src = fileUrl(meta.id, meta.files.audio);
+    libAudio.play();
+    libPlaying = id;
+    btn.innerHTML = icon('stop');
+    libAudio.onended = () => { btn.innerHTML = icon('play'); };
+  } catch (e) { toast(e.message); btn.innerHTML = icon('play'); } finally { btn.disabled = false; }
+}
+
+/* ---------------- API key ---------------- */
+async function loadKeys() {
+  const { services } = await api('/api/keys');
+  $('#keys-list').innerHTML = Object.entries(services).map(([id, s]) => `
+    <div class="keyrow">
+      <div class="kh">${icon('cloud')} ${escapeHtml(s.name)} ${s.set ? `<span class="ok">${icon('check')} Đã kết nối (${escapeHtml(s.masked)})</span>` : ''}</div>
+      <div class="muted small">${escapeHtml(s.hint)}<br>Lấy key tại: <code>${escapeHtml(s.url)}</code></div>
+      <div class="row"><input type="password" id="key-${id}" placeholder="${s.set ? 'Nhập key mới để thay' : 'Dán API key vào đây'}" autocomplete="off">
+        <button data-save="${id}">${icon('check')} Lưu &amp; kiểm tra</button>
+        ${s.set ? `<button class="ghost" data-del="${id}" title="Xoá key">${icon('trash')}</button>` : ''}</div>
+      <div class="msg" id="keymsg-${id}"></div>
+    </div>`).join('');
+  const save = async (id, key) => {
+    const msg = $(`#keymsg-${id}`);
+    msg.textContent = key ? 'Đang kiểm tra key…' : 'Đang xoá…';
+    try {
+      const r = await api('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service: id, key }) });
+      await loadKeys();
+      $(`#keymsg-${id}`).textContent = r.message;
+      if (r.ok && key) toast(r.message, true);
+      await loadVoices();
+    } catch (e) { msg.textContent = e.message; }
+  };
+  $$('[data-save]').forEach(b => b.onclick = () => {
+    const v = $(`#key-${b.dataset.save}`).value.trim();
+    if (!v) { toast('Hãy dán API key trước.'); return; }
+    save(b.dataset.save, v);
+  });
+  $$('[data-del]').forEach(b => b.onclick = () => { if (confirm('Xoá API key này?')) save(b.dataset.del, ''); });
+}
 
 /* ---------------- soạn thảo ---------------- */
 const TEMPLATES = {
@@ -233,7 +419,7 @@ $('#btn-preview-norm').onclick = async () => {
 /* ---------------- cài đặt ---------------- */
 function saveSettings() {
   store.set('settings', {
-    voice: $('#voice').value, rate: +$('#rate').value, pitch: +$('#pitch').value, volume: +$('#volume').value,
+    voice: $('#voice').value, fx: $('#fx').value, dubSpeed: $('#dub-speed').value, rate: +$('#rate').value, pitch: +$('#pitch').value, volume: +$('#volume').value,
     normalize: $('#normalize').checked, loudnorm: $('#loudnorm').checked, paraPause: $('#para-pause').value,
     dialogue: $('#dialogue').checked, showSpeaker: $('#show-speaker').checked, fmt: $('#fmt').value,
     subMax: $('#sub-max').value, split: $('#split-files').checked,
@@ -252,20 +438,20 @@ function loadSettings() {
   if (s.fmt) $('#fmt').value = s.fmt;
   if (s.subMax) $('#sub-max').value = s.subMax;
   $('#split-files').checked = !!s.split;
+  if (s.dubSpeed) $('#dub-speed').value = s.dubSpeed;
   $('#text').value = store.get('draft', '');
   updateStats();
 }
-['#voice', '#normalize', '#loudnorm', '#para-pause', '#show-speaker', '#fmt', '#sub-max', '#split-files']
+['#dub-speed', '#normalize', '#loudnorm', '#para-pause', '#show-speaker', '#fmt', '#sub-max', '#split-files']
   .forEach(s => $(s).addEventListener('change', saveSettings));
 
 function buildRequest(text, extra = {}) {
-  const v = splitVoice($('#voice').value);
   return {
     text,
     title: $('#title').value,
-    voice: { ...v, rate: +$('#rate').value, pitch: +$('#pitch').value, volume: +$('#volume').value },
+    voice: voiceReq($('#voice').value, +$('#rate').value, +$('#pitch').value, +$('#volume').value, $('#fx').value),
     dialogue: $('#dialogue').checked,
-    speakers: speakers.filter(s => s.name.trim()).map(s => ({ name: s.name, ...splitVoice(s.voice), rate: s.rate || 0, pitch: s.pitch || 0, volume: 0 })),
+    speakers: speakers.filter(s => s.name.trim()).map(s => ({ name: s.name, ...voiceReq(s.voice, s.rate || 0, s.pitch || 0) })),
     normalize: $('#normalize').checked,
     custom_dict: dictEntries(),
     paragraph_pause_ms: +$('#para-pause').value,
@@ -274,6 +460,8 @@ function buildRequest(text, extra = {}) {
     split_files: $('#split-files').checked,
     sub_max_chars: +$('#sub-max').value,
     show_speaker: $('#show-speaker').checked,
+    dub: 'auto',
+    dub_max_speed: +$('#dub-speed').value,
     ...extra,
   };
 }
@@ -286,7 +474,7 @@ $('#btn-sample').onclick = async () => {
   try {
     const meta = await api('/api/tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildRequest(sample, { preview: true, dialogue: false, fmt: 'mp3', split_files: false })),
+      body: JSON.stringify(buildRequest(sample, { preview: true, dialogue: false, fmt: 'mp3', split_files: false, dub: 'off' })),
     });
     const a = $('#sample-audio');
     a.src = fileUrl(meta.id, meta.files.audio);
@@ -352,7 +540,7 @@ $('#player').addEventListener('timeupdate', () => {
   }
   activeCue = idx;
 });
-const escapeHtml = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const escapeHtml = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 $('#go-merge').onclick = () => { showTab('merge'); };
 $('#open-job').onclick = () => currentJob && openFolder({ job_id: currentJob.id });
@@ -387,12 +575,12 @@ async function loadJobs() {
       <div><div class="t">${escapeHtml(j.title)}</div>
         <div class="muted small">${j.created} · ${fmtDur(j.duration_ms)} · ${j.chars.toLocaleString('vi')} ký tự</div></div>
       <div class="actions">
-        <button class="small" data-a="open">✎ Mở lại</button>
-        <button class="small" data-a="folder" title="Mở thư mục">📂</button>
-        <a class="btn small" href="${fileUrl(j.id, j.files.audio, 1)}">⬇ Âm thanh</a>
-        <a class="btn small" href="${fileUrl(j.id, j.files.srt, 1)}">⬇ SRT</a>
-        <a class="btn small" href="${fileUrl(j.id, j.files.zip, 1)}">⬇ ZIP</a>
-        <button class="small" data-a="del">✕</button>
+        <button class="small" data-a="open">${icon('play')} Mở lại</button>
+        <button class="small" data-a="folder" title="Mở thư mục">${icon('folder')}</button>
+        <a class="btn small" href="${fileUrl(j.id, j.files.audio, 1)}">${icon('download')} Âm thanh</a>
+        <a class="btn small" href="${fileUrl(j.id, j.files.srt, 1)}">${icon('cc')} SRT</a>
+        <a class="btn small" href="${fileUrl(j.id, j.files.zip, 1)}">${icon('box')} ZIP</a>
+        <button class="small" data-a="del" title="Xoá">${icon('trash')}</button>
       </div>
       <audio controls preload="none" src="${fileUrl(j.id, j.files.audio)}"></audio>`;
     $('[data-a=open]', el).onclick = async () => {
@@ -537,7 +725,7 @@ function renderDict() {
   dict.forEach((d, i) => {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td><input type="text" value="${escapeHtml(d.from)}"></td>
-      <td><input type="text" value="${escapeHtml(d.to)}"></td><td><button>✕</button></td>`;
+      <td><input type="text" value="${escapeHtml(d.to)}"></td><td><button class="ghost" title="Xoá">${icon('close')}</button></td>`;
     const [a, b] = $$('input', tr);
     a.oninput = () => { d.from = a.value; store.set('dict', dict); };
     b.oninput = () => { d.to = b.value; store.set('dict', dict); };
@@ -572,7 +760,12 @@ const TIPS = [
   'Mẹo: có từ đọc sai? Thêm vào tab Từ điển phát âm rồi tạo lại, các câu cũ được lấy từ bộ nhớ nên rất nhanh.',
   'Mẹo: bật “Hội thoại nhiều giọng” rồi viết Nam: … / Nữ: … để mỗi người một giọng.',
   'Mẹo: video TikTok nên chọn phụ đề “Ngắn — 50 ký tự” trong mục Nâng cao.',
-  'Mẹo: máy yếu thì bật “Chế độ nhẹ” trong tab Giao diện.',
+  'Mẹo: máy yếu thì bật “Chế độ nhẹ” trong tab Cài đặt.',
+  'Mẹo: bấm “Thư viện giọng” (Ctrl+L) để lọc giọng theo nam/nữ, trẻ em, người già, vùng miền và nghe thử.',
+  'Mẹo: kéo thả file .srt vào ô văn bản để lồng tiếng đúng mốc thời gian của phụ đề.',
+  'Mẹo: mục “Hiệu ứng giọng” biến mọi giọng thành loa phường, radio, robot, thì thầm…',
+  'Mẹo: kéo thả file Word (.docx) hoặc .txt vào ô văn bản để nhập nhanh kịch bản.',
+  'Mẹo: Ctrl+Enter để tạo giọng nói ngay, không cần chuột.',
 ];
 function mink(pose, text) {
   $('#tip-img').src = `/static/mink/${pose}.webp`;
@@ -602,7 +795,7 @@ function renderThemes() {
     const t = id === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dem' : 'glass') : id;
     return `<button class="theme-card" data-id="${id}" data-theme="${t}">
       <div class="tc-bg"><div class="tc-top"><i></i><i></i><i></i></div>
-        <div class="tc-panel"><div class="tc-line"></div><div class="tc-line s"></div><div class="tc-btn"></div></div></div>
+        <div class="tc-panel"><div class="tc-ics">${['mic', 'film', 'headphones', 'star'].map(n => `<span class="badge-ic">${icon(n)}</span>`).join('')}</div><div class="tc-line"></div><div class="tc-line s"></div><div class="tc-btn"></div></div></div>
       <span class="tc-name">${name}<small>${desc}</small></span></button>`;
   }).join('');
   $$('.theme-card').forEach(c => c.onclick = () => { appear.theme = c.dataset.id; saveAppear(); });
@@ -653,6 +846,61 @@ $('#wall-file').onchange = async e => {
   e.target.value = '';
 };
 
+/* ---------------- nhập file & lồng tiếng theo phụ đề ---------------- */
+const SUB_RE = /^﻿?\s*(WEBVTT|\d+\s*\r?\n\s*(\d{1,2}:)?\d{1,2}:\d{2}[,.]\d{1,3}\s*-->|(\d{1,2}:)?\d{1,2}:\d{2}[,.]\d{1,3}\s*-->)/;
+function updateDubBar() {
+  const text = $('#text').value;
+  const on = SUB_RE.test(text);
+  $('#dub-bar').classList.toggle('hidden', !on);
+  if (on) {
+    const n = (text.match(/-->/g) || []).length;
+    const last = [...text.matchAll(/-->\s*((\d{1,2}):)?(\d{1,2}):(\d{2})/g)].pop();
+    const end = last ? (+(last[2] || 0) * 3600 + +last[3] * 60 + +last[4]) * 1000 : 0;
+    $('#dub-info').textContent = `${n} câu thoại, dài ${fmtDur(end)}`;
+  }
+}
+$('#text').addEventListener('input', () => { clearTimeout(updateDubBar._t); updateDubBar._t = setTimeout(updateDubBar, 250); });
+async function importFile(f) {
+  if (!f) return;
+  const fd = new FormData();
+  fd.append('file', f);
+  try {
+    const r = await api('/api/import', { method: 'POST', body: fd });
+    const ta = $('#text');
+    if (ta.value.trim() && !confirm(`Thay văn bản hiện tại bằng nội dung của “${f.name}”?`)) return;
+    ta.value = r.text;
+    if (!$('#title').value) $('#title').value = f.name.replace(/\.[^.]+$/, '');
+    updateStats(); updateDubBar();
+    toast(r.subtitles ? `Đã nhập phụ đề “${f.name}” — sẽ lồng tiếng đúng mốc thời gian.` : `Đã nhập “${f.name}”.`, true);
+    mink(r.subtitles ? 'doc' : 'mung', r.subtitles
+      ? 'File phụ đề nè! Mình sẽ đọc từng câu đúng thời điểm, câu nào dài quá thì đọc nhanh hơn một chút.'
+      : `Đã nhập ${r.text.length.toLocaleString('vi')} ký tự. Kiểm tra lại rồi bấm Tạo giọng nói nhé!`);
+  } catch (e) { toast(e.message); }
+}
+$('#import-file').onchange = e => { importFile(e.target.files[0]); e.target.value = ''; };
+{
+  const ta = $('#text');
+  ta.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); ta.classList.add('dragover'); } });
+  ta.addEventListener('dragleave', () => ta.classList.remove('dragover'));
+  ta.addEventListener('drop', e => {
+    ta.classList.remove('dragover');
+    if (e.dataTransfer.files.length) { e.preventDefault(); importFile(e.dataTransfer.files[0]); }
+  });
+}
+
+/* ---------------- phím tắt ---------------- */
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (e.key === 'Escape') { if (!$('#lib').classList.contains('hidden')) closeLib(); return; }
+  if (!$('#busy').classList.contains('hidden')) return;
+  if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); showTab('tts'); $('#btn-generate').click(); }
+  else if (e.ctrlKey && !e.shiftKey && k === 'l') { e.preventDefault(); showTab('tts'); openLib('main'); }
+  else if (e.ctrlKey && !e.shiftKey && k === 'o') { e.preventDefault(); showTab('tts'); $('#import-file').click(); }
+  else if (e.ctrlKey && e.shiftKey && k === 'p') { e.preventDefault(); showTab('tts'); $('#btn-preview-norm').click(); }
+  else if (e.altKey && k === 'n') { e.preventDefault(); $('#btn-sample').click(); }
+  else if (e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); showTab(['tts', 'merge', 'image', 'dict', 'history', 'look'][+e.key - 1]); }
+});
+
 /* ---------------- khởi động ---------------- */
 renderThemes();
 syncAppearUI();
@@ -666,4 +914,6 @@ api('/api/info').then(i => {
 }).catch(() => {});
 loadSettings();
 renderDict();
+updateDubBar();
 loadVoices().catch(e => toast('Không tải được danh sách giọng: ' + e.message));
+loadKeys().catch(() => {});

@@ -55,6 +55,29 @@ def run_selftest(online: bool = False) -> int:
         return meta
     meta = _step("Tạo giọng (demo) + phụ đề + tách đoạn", tts_demo, results)
 
+    def fx_all():
+        src = audio.run_ffmpeg(["-f", "lavfi", "-i", "sine=f=200:d=1:sample_rate=24000", "-ac", "1", "-f", "wav", "pipe:1"])
+        for fx in audio.FX:
+            assert audio.pcm_ms(audio.decode_to_pcm(src, audio.fx_filters(fx) or None)) > 900, fx
+        print(f"         {len(audio.FX)} hiệu ứng giọng OK")
+    _step("Hiệu ứng giọng nhân vật (trẻ em, người già, robot…)", fx_all, results)
+
+    def voices_lib():
+        from . import voices
+        cat = voices.catalog()
+        free = [v for v in cat if not v["locked"]]
+        print(f"         {len(cat)} giọng trong thư viện, {len(free)} dùng ngay")
+        assert len(cat) >= 60
+    _step("Thư viện giọng", voices_lib, results)
+
+    def dub():
+        srt = ("1\n00:00:00,500 --> 00:00:01,500\nXin chào các bạn, đây là câu thoại khá dài cần đọc nhanh\n\n"
+               "2\n00:00:04,000 --> 00:00:05,000\nCâu thứ hai.\n")
+        m = asyncio.run(pipeline.generate(pipeline.TTSRequest(text=srt, voice=Voice(engine="demo", voice="beep-low"),
+                                                              preview=True)))
+        assert [c["start"] for c in m["cues"]] == [500, 4000], m["cues"]
+    _step("Lồng tiếng theo phụ đề SRT", dub, results)
+
     if online:
         def tts_online():
             req = pipeline.TTSRequest(text="Xin chào, đây là giọng đọc thử của MinkVoice. Hôm nay là ngày 15/8.",

@@ -20,6 +20,7 @@ class Voice:
     rate: int = 0  # phần trăm, -50..+100
     pitch: int = 0  # Hz, -50..+50
     volume: int = 0  # phần trăm, -50..+50
+    fx: str = ""  # hiệu ứng giọng (audio.FX), áp dụng sau khi tổng hợp
 
 
 @dataclass

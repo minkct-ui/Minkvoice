@@ -302,3 +302,36 @@ html.no-mink .result-head .mink-img, html.no-mink .empty img { display: none; }
 html.no-mink .busy-card .spinner { display: block; }
 .busy-card .spinner { display: none; }
 html.lite .busy-card .mink-img { animation: none; }
+
+/* =====================================================================
+   Bộ icon riêng cho từng chủ đề
+   ===================================================================== */
+[data-theme="dem"] { --ic-fill: var(--accent); --ic-fill-op: .3; }
+[data-theme="vietnam"] { --ic-stroke: #c4161c; --ic-fill: #ffcd00; --ic-fill-op: .8; --ic-w: 1.9;
+  --ic-deco: "★"; --ic-deco-color: #ffcd00; }
+[data-theme="vietnam"] .topbar { --ic-stroke: #ffcd00; --ic-fill: #ffcd00; --ic-fill-op: .28; }
+[data-theme="vietnam"] .topbar .tab.active { --ic-stroke: #c4161c; --ic-fill: #ffcd00; --ic-fill-op: .95; }
+[data-theme="vietnam"] .tab.active i.ib::after { color: #c4161c; }
+[data-theme="sen"] { --ic-stroke: #23877b; --ic-fill: #f4a6c6; --ic-fill-op: .75; --ic-w: 1.7;
+  --ic-deco: "❀"; --ic-deco-color: #e57aa8; }
+[data-theme="kawaii"] { --ic-stroke: #8b6cc9; --ic-fill: #ffc2df; --ic-fill-op: .95; --ic-w: 2.3;
+  --ic-badge: #fff4fb; --ic-badge-border: 1.5px solid #f6c9e0; --ic-badge-r: 45% 55% 50% 50%; --ic-badge-pad: .22em;
+  --ic-deco: "✦"; --ic-deco-color: #f08fb8; }
+[data-theme="demsao"] { --ic-stroke: #f2ecff; --ic-fill: #8fd0ff; --ic-fill-op: .4;
+  --ic-glow: drop-shadow(0 0 3px rgba(143, 208, 255, .85)); --ic-deco: "✦"; --ic-deco-color: #ffe9a8; }
+[data-theme="anime"] { --ic-stroke: url(#ic-grad); --ic-g1: #ff6fa8; --ic-g2: #ffbf6b; --ic-solid: #ff8fb8;
+  --ic-fill: #ff6fa8; --ic-fill-op: .28; --ic-w: 2; --ic-glow: drop-shadow(0 0 3px rgba(255, 111, 168, .45)); }
+[data-theme="neon"] { --ic-stroke: #00eaff; --ic-fill: #ff2bd6; --ic-fill-op: .18; --ic-w: 1.6;
+  --ic-glow: drop-shadow(0 0 2px #00eaff) drop-shadow(0 0 6px rgba(0, 234, 255, .6)); }
+[data-theme="neon"] .tab.active, [data-theme="neon"] h3 { --ic-stroke: #ff2bd6; --ic-fill: #00eaff;
+  --ic-glow: drop-shadow(0 0 2px #ff2bd6) drop-shadow(0 0 7px rgba(255, 43, 214, .65)); }
+[data-theme="neu"] { --ic-stroke: #0f5c5c; --ic-fill: #c98b4a; --ic-fill-op: .4; --ic-w: 1.9;
+  --ic-badge: var(--bg); --ic-badge-r: 50%; --ic-badge-pad: .32em;
+  --ic-badge-shadow: 3px 3px 7px rgba(150, 165, 160, .55), -3px -3px 7px rgba(255, 255, 255, .9); }
+[data-theme="hoanghon"] { --ic-stroke: url(#ic-grad); --ic-g1: #ffc07a; --ic-g2: #c58cff; --ic-solid: #ffb070;
+  --ic-fill: #ff8a3d; --ic-fill-op: .32; --ic-w: 1.9; --ic-glow: drop-shadow(0 0 4px rgba(255, 138, 61, .45)); }
+[data-theme="glass"] { --ic-stroke: url(#ic-grad); --ic-g1: #5a78ff; --ic-g2: #3fb6ea; --ic-solid: #5a78ff;
+  --ic-fill: #ffffff; --ic-fill-op: .85; --ic-badge: rgba(255, 255, 255, .5); --ic-badge-r: 10px; --ic-badge-pad: .26em;
+  --ic-badge-border: 1px solid rgba(255, 255, 255, .85); --ic-badge-blur: blur(6px); }
+[data-theme="pastel"] { --ic-stroke: #2c3a64; --ic-fill: #f0a35a; --ic-fill-op: .55; --ic-w: 2.1;
+  --ic-badge: #fdf1de; --ic-badge-r: 48% 52% 45% 55%; --ic-badge-pad: .24em; }

@@ -27,8 +27,9 @@ from . import audio
 from .engines import synthesize
 from .normalize import apply_custom_dict, normalize
 from .paths import CACHE_DIR, JOBS_DIR
-from .script import Segment, Voice, parse_script, split_sentences
-from .subtitles import Cue, align_units, chunk_sentence, speech_bounds, to_srt, to_vtt
+from .script import SPEAKER_RE, Segment, Voice, parse_script, split_sentences
+from .subtitles import (Cue, align_units, chunk_sentence, looks_like_subtitles, parse_subtitles, speech_bounds,
+                        to_srt, to_vtt)
 
 log = logging.getLogger("minkvoice")
 
@@ -55,6 +56,8 @@ class TTSRequest:
     show_speaker: bool = False
     title: str = ""
     preview: bool = False  # bản nghe thử: không hiện trong lịch sử
+    dub: str = "auto"  # lồng tiếng theo phụ đề: auto (nhận dạng SRT/VTT) | on | off
+    dub_max_speed: float = 1.35  # câu dài hơn khoảng trống -> đọc nhanh lên tối đa bấy nhiêu lần
 
 
 @dataclass
@@ -63,11 +66,15 @@ class Unit:
     spoken: str
 
 
+def prepare_one(text: str, req: TTSRequest) -> str:
+    return normalize(text, req.custom_dict) if req.normalize else apply_custom_dict(text, req.custom_dict)
+
+
 def prepare_units(text: str, req: TTSRequest) -> list[Unit]:
     units: list[Unit] = []
     for sentence in split_sentences(text):
         for chunk in chunk_sentence(sentence, req.sub_max_chars):
-            spoken = normalize(chunk, req.custom_dict) if req.normalize else apply_custom_dict(chunk, req.custom_dict)
+            spoken = prepare_one(chunk, req)
             spoken = " ".join(spoken.split())
             if not re.search(r"\w", spoken):
                 continue
@@ -131,13 +138,15 @@ def _load_cached(key: str, voice: Voice) -> tuple[bytes, list]:
         meta = json.load(g)
     with open(bin_path, "rb") as f:
         data = f.read()
-    filters = None
+    filters: list[str] = []
     if meta.get("needs_post"):
         filters = audio.tempo_filters(voice.rate, voice.pitch)
         if voice.volume:
             filters.append(f"volume={1 + voice.volume / 100:.3f}")
     words = [] if meta.get("needs_post") and filters else meta.get("words", [])
-    return audio.decode_to_pcm(data, filters), words
+    # hiệu ứng giọng áp dụng khi đọc cache -> đổi hiệu ứng không phải tải lại giọng
+    filters += audio.fx_filters(voice.fx)
+    return audio.decode_to_pcm(data, filters or None), words
 
 
 def prune_cache(limit_mb: int = CACHE_LIMIT_MB) -> None:
@@ -181,6 +190,7 @@ def _speakers_map(req: TTSRequest) -> tuple[dict[str, Voice], dict[str, str]]:
             rate=int(sp.get("rate") or 0),
             pitch=int(sp.get("pitch") or 0),
             volume=int(sp.get("volume") or 0),
+            fx=sp.get("fx") or "",
         )
         display[name.lower()] = name
     return voices, display
@@ -210,25 +220,47 @@ async def generate(req: TTSRequest, progress: Progress | None = None, cancel: th
     if not req.text.strip():
         raise ValueError("Văn bản trống.")
     speakers, display = _speakers_map(req)
-    segments: list[Segment] = parse_script(req.text, req.voice, speakers, req.paragraph_pause_ms)
-    if not any(s.kind == "speech" for s in segments):
-        raise ValueError("Không có nội dung để đọc.")
+    subs = []
+    if req.dub == "on" or (req.dub == "auto" and looks_like_subtitles(req.text)):
+        subs = parse_subtitles(req.text)
+        if req.dub == "on" and not subs:
+            raise ValueError("Không đọc được phụ đề SRT/VTT.")
 
     # 1. Chuẩn bị văn bản đọc, chia khúc
     plan: list[tuple[Segment, list[list[Unit]]]] = []
-    for seg in segments:
-        if seg.kind == "pause":
-            plan.append((seg, []))
-            continue
-        units = prepare_units(seg.text, req)
-        if units:
-            plan.append((seg, batch_units(units, MAX_BATCH_CHARS)))
+    timing: list[tuple[int, int]] = []  # chế độ lồng tiếng: mốc thời gian của từng câu phụ đề
+    if subs:
+        low = {k.strip().lower(): v for k, v in speakers.items()}
+        for start, end, line in subs:
+            voice, speaker, content = req.voice, "", line
+            m = SPEAKER_RE.match(line)
+            if m and m.group(1).strip().lower() in low:
+                speaker = m.group(1).strip().lower()
+                voice, content = low[speaker], m.group(2)
+            spoken = " ".join(prepare_one(content, req).split())
+            if not re.search(r"\w", spoken):
+                continue
+            plan.append((Segment("speech", content, voice, speaker), [[Unit(content, spoken)]]))
+            timing.append((start, end))
+    else:
+        segments: list[Segment] = parse_script(req.text, req.voice, speakers, req.paragraph_pause_ms)
+        for seg in segments:
+            if seg.kind == "pause":
+                plan.append((seg, []))
+                continue
+            units = prepare_units(seg.text, req)
+            if units:
+                plan.append((seg, batch_units(units, MAX_BATCH_CHARS)))
+    if not any(batches for _s, batches in plan):
+        raise ValueError("Không có nội dung để đọc.")
 
     # 2. Đọc song song (bỏ qua khúc đã có trong cache)
     jobs = [(seg.voice, " ".join(u.spoken for u in b)) for seg, batches in plan for b in batches]
     total = len(jobs)
     done = 0
-    sem = asyncio.Semaphore(PARALLEL)
+    # gói miễn phí FPT/ElevenLabs giới hạn số yêu cầu đồng thời -> đọc 2 khúc một lúc
+    limited = any(v.engine in ("fpt", "eleven") for v, _t in jobs)
+    sem = asyncio.Semaphore(2 if limited else PARALLEL)
     report(0.02, f"Đang đọc 0/{total} khúc…")
 
     async def one(voice: Voice, text: str) -> str:
@@ -259,7 +291,11 @@ async def generate(req: TTSRequest, progress: Progress | None = None, cancel: th
     job_dir = os.path.join(JOBS_DIR, job_id)
     os.makedirs(job_dir, exist_ok=True)
     try:
-        meta = await asyncio.to_thread(_assemble, req, plan, keys, display, job_id, job_dir, report, cancel)
+        if timing:
+            meta = await asyncio.to_thread(_assemble_dub, req, plan, timing, keys, display, job_id, job_dir,
+                                           report, cancel)
+        else:
+            meta = await asyncio.to_thread(_assemble, req, plan, keys, display, job_id, job_dir, report, cancel)
     except BaseException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
@@ -310,6 +346,52 @@ def _assemble(req, plan, keys, display, job_id, job_dir, report, cancel) -> dict
             if seg_writer:
                 seg_writer.close()
 
+    return _finalize(req, job_id, job_dir, tmp_wav, cues, spoken_paras, seg_files, pos_ms, report, cancel)
+
+
+def _assemble_dub(req, plan, timing, keys, display, job_id, job_dir, report, cancel) -> dict:
+    """Lồng tiếng theo phụ đề: mỗi câu đặt đúng mốc thời gian; câu dài hơn khoảng trống
+    được đọc nhanh hơn (tối đa dub_max_speed), nếu vẫn dài thì đẩy câu sau lùi lại."""
+    tmp_wav = os.path.join(job_dir, "_tam.wav")
+    cues: list[Cue] = []
+    spoken: list[str] = []
+    written = 0  # ms đã ghi
+    max_speed = max(1.0, min(2.0, req.dub_max_speed))
+    with _wav_writer(tmp_wav) as out:
+        for i, ((seg, batches), (start, end), key) in enumerate(zip(plan, timing, keys)):
+            if cancel.is_set():
+                raise audio.Cancelled()
+            pcm, _words = _load_cached(key, seg.voice)
+            lead, tail = speech_bounds(pcm)
+            pcm = pcm[lead * audio.SAMPLE_RATE // 1000 * 2: max(lead + 1, tail) * audio.SAMPLE_RATE // 1000 * 2]
+            dur = audio.pcm_ms(pcm)
+            nxt = timing[i + 1][0] if i + 1 < len(timing) else None
+            slot = (nxt - start) if nxt is not None else max(end - start, dur)
+            slot = max(slot - 60, 200)  # chừa 60ms giữa hai câu
+            if dur > slot:
+                factor = min(max_speed, dur / slot)
+                if factor > 1.02:
+                    pcm = audio.retime_pcm(pcm, factor)
+                    dur = audio.pcm_ms(pcm)
+            at = max(start, written)
+            if at > written:
+                out.writeframes(audio.silence(at - written))
+            out.writeframes(pcm)
+            written = at + dur
+            speaker = display.get(seg.speaker, seg.speaker)
+            cues.append(Cue(at, written, batches[0][0].original, speaker))
+            spoken.append(batches[0][0].spoken)
+            report(0.84 + 0.04 * (i + 1) / len(plan), "Đang đặt lời theo phụ đề…")
+        last_end = timing[-1][1] if timing else 0
+        if last_end > written:
+            out.writeframes(audio.silence(last_end - written))
+            written = last_end
+    return _finalize(req, job_id, job_dir, tmp_wav, cues, spoken, [], written, report, cancel)
+
+
+def _finalize(req, job_id, job_dir, tmp_wav, cues, spoken_paras, seg_files, pos_ms, report, cancel) -> dict:
+    """Xuất file âm thanh cuối, phụ đề, văn bản đọc, ZIP và meta.json."""
+    ext = req.fmt if req.fmt in ("mp3", "wav", "m4a") else "mp3"
     report(0.88, "Đang xuất file âm thanh…")
     audio_name = f"giong-noi.{ext}"
     total_s = pos_ms / 1000

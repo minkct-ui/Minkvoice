@@ -141,3 +141,113 @@ def test_loudness_normalized_to_target(tmp_path):
     audio.export(pcm, out, "wav", loudnorm=True)
     lufs = audio.measure_loudness(out)
     assert lufs is not None and abs(lufs - audio.LOUDNESS_TARGET) < 1.0
+
+
+# ---------------------------------------------------------------------------
+# Giọng nhân vật, dịch vụ cloud (giả lập mạng), lồng tiếng SRT, nhập file
+# ---------------------------------------------------------------------------
+def test_voice_fx_keep_duration():
+    from minkvoice import audio
+
+    src = audio.run_ffmpeg(["-f", "lavfi", "-i", "sine=f=200:d=2:sample_rate=24000", "-ac", "1", "-f", "wav", "pipe:1"])
+    base = audio.pcm_ms(audio.decode_to_pcm(src))
+    for fx in ("tre_em", "gia", "robot", "thi_tham", "dien_thoai", "quai_vat"):
+        assert abs(audio.pcm_ms(audio.decode_to_pcm(src, audio.fx_filters(fx))) - base) < 80, fx
+
+
+def test_catalog_has_many_voices():
+    from minkvoice import voices
+
+    cat = voices.catalog()
+    ids = [v["id"] for v in cat]
+    assert len(ids) == len(set(ids))
+    assert len(cat) >= 60
+    for age in ("tre_em", "thanh_nien", "trung_nien", "cao_tuoi"):
+        assert any(v["age"] == age and not v["locked"] for v in cat), age
+    for region in ("bac", "trung", "nam"):
+        assert any(v["region"] == region for v in cat), region
+    assert all(v["fx"] in __import__("minkvoice.audio", fromlist=["FX"]).FX for v in cat)
+
+
+def test_cloud_google_and_fpt_mocked(monkeypatch):
+    import base64
+    import json as js
+
+    from minkvoice import cloud
+
+    calls = []
+
+    def fake_http(method, url, *, service, headers=None, data=None, timeout=30):
+        calls.append((method, url, headers, data))
+        if "voices" in url:
+            return 200, js.dumps({"voices": [{"name": "vi-VN-Wavenet-A", "languageCodes": ["vi-VN"],
+                                               "ssmlGender": "FEMALE"}]}).encode(), {}
+        if "text:synthesize" in url:
+            return 200, js.dumps({"audioContent": base64.b64encode(b"MP3DATA").decode()}).encode(), {}
+        if url == cloud.FPT_API:
+            return 200, js.dumps({"async": "https://file.example/a.mp3", "error": 0}).encode(), {}
+        if url == "https://file.example/a.mp3":
+            if sum(1 for c in calls if c[1] == url) < 2:
+                raise cloud.CloudError("FPT.AI: lỗi 404")
+            return 200, b"\xff" * 2000, {"Content-Type": "audio/mpeg"}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(cloud, "http", fake_http)
+    assert cloud.google_voices("k") == [{"id": "vi-VN-Wavenet-A", "gender": "FEMALE"}]
+    assert cloud.google_synth("xin chào", "vi-VN-Wavenet-A", "k") == b"MP3DATA"
+    body = js.loads(calls[-1][3])
+    assert body["voice"]["name"] == "vi-VN-Wavenet-A" and body["input"]["text"] == "xin chào"
+    audio_bytes = cloud.fpt_synth("xin chào", "banmai", "KEY", sleep=lambda s: None)
+    assert len(audio_bytes) == 2000
+    post = [c for c in calls if c[1] == cloud.FPT_API][0]
+    assert post[2]["voice"] == "banmai" and post[2]["api-key"] == "KEY"
+
+
+def test_missing_key_is_fatal(monkeypatch):
+    from minkvoice import engines
+
+    monkeypatch.delenv("MINKVOICE_FPT_KEY", raising=False)
+    monkeypatch.setattr("minkvoice.config.get_key", lambda s: "")
+    with pytest.raises(engines.TTSFatal):
+        asyncio.run(engines.synthesize("xin chào", Voice(engine="fpt", voice="banmai")))
+
+
+def test_parse_subtitles_srt_vtt():
+    from minkvoice.subtitles import looks_like_subtitles, parse_subtitles
+
+    srt = "1\n00:00:01,000 --> 00:00:02,500\nXin <i>chào</i>\n\n2\n00:00:03,000 --> 00:00:04,000\nDòng 1\nDòng 2\n"
+    assert looks_like_subtitles(srt)
+    assert parse_subtitles(srt) == [(1000, 2500, "Xin chào"), (3000, 4000, "Dòng 1 Dòng 2")]
+    vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\n<v Nam>Chào bạn</v>\n"
+    assert parse_subtitles(vtt) == [(1000, 2000, "Nam: Chào bạn")]
+    assert not looks_like_subtitles("Năm 2024 có 12 tháng.")
+
+
+def test_dub_places_lines_on_timestamps(monkeypatch):
+    from minkvoice import pipeline
+
+    srt = ("1\n00:00:01,000 --> 00:00:02,000\nmột hai ba bốn năm sáu bảy tám chín mười\n\n"
+           "2\n00:00:06,000 --> 00:00:07,000\nNam: câu hai\n")
+    req = pipeline.TTSRequest(text=srt, voice=Voice(engine="demo", voice="beep-low"),
+                              speakers=[{"name": "Nam", "engine": "demo", "voice": "beep-high"}], preview=True)
+    meta = asyncio.run(pipeline.generate(req))
+    c1, c2 = meta["cues"]
+    assert c1["start"] == 1000 and c2["start"] == 6000 and c2["speaker"] == "Nam"
+    assert c1["end"] <= 6000
+    assert meta["duration_ms"] >= 7000
+
+
+def test_import_docx_and_encodings():
+    import io
+    import zipfile
+
+    from minkvoice.importer import extract_text
+
+    xml = ('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+           '<w:p><w:r><w:t>Xin chào</w:t></w:r></w:p><w:p><w:r><w:t>Việt Nam</w:t></w:r></w:p></w:body></w:document>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", xml)
+    assert extract_text("a.docx", buf.getvalue()) == "Xin chào\n\nViệt Nam"
+    assert extract_text("a.txt", "Tiếng Việt".encode("utf-16")) == "Tiếng Việt"
+    assert extract_text("a.txt", b"\xef\xbb\xbfabc\r\nd") == "abc\nd"

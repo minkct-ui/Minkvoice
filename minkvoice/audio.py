@@ -193,6 +193,54 @@ def tempo_filters(rate_pct: int, pitch_hz: int) -> list[str]:
     return filters
 
 
+def _shift(k: float) -> list[str]:
+    """Dịch cao độ + khoang miệng (formant) theo hệ số k, giữ nguyên tốc độ nói.
+
+    k > 1: giọng nhỏ/trẻ hơn (trẻ em), k < 1: giọng to/già/trầm hơn."""
+    return [f"asetrate={round(SAMPLE_RATE * k)}", f"aresample={SAMPLE_RATE}", f"atempo={1 / k:.5f}"]
+
+
+# Hiệu ứng giọng: id -> (tên hiển thị, bộ lọc ffmpeg). Đều giữ nguyên độ dài câu
+# (để phụ đề vẫn khớp) và chạy cực nhẹ (chỉ vài ms CPU cho mỗi câu).
+FX: dict[str, tuple[str, list[str]]] = {
+    "": ("Không hiệu ứng", []),
+    "tre_em": ("Giọng trẻ em", _shift(1.22) + ["equalizer=f=3200:t=q:w=1:g=2"]),
+    "trong_treo": ("Trong trẻo, trẻ trung", _shift(1.06) + ["equalizer=f=5000:t=q:w=1.5:g=2"]),
+    "tram_am": ("Trầm ấm", _shift(0.93) + ["equalizer=f=160:t=q:w=1:g=3"]),
+    "rat_tram": ("Rất trầm, quyền lực", _shift(0.86) + ["equalizer=f=120:t=q:w=1:g=4"]),
+    "gia": ("Người lớn tuổi (hơi run)", _shift(0.95) + [
+        "vibrato=f=5.5:d=0.07", "tremolo=f=4.5:d=0.1", "highpass=f=120", "lowpass=f=6500"]),
+    "phat_thanh": ("Phát thanh viên (rõ, chắc tiếng)", [
+        "highpass=f=80", "acompressor=threshold=0.125:ratio=3:attack=10:release=150:makeup=1.6",
+        "equalizer=f=3500:t=q:w=1:g=3"]),
+    "radio": ("Radio cũ", [
+        "highpass=f=400", "lowpass=f=3800", "acompressor=threshold=0.1:ratio=4:makeup=2",
+        "asoftclip=type=tanh"]),
+    "dien_thoai": ("Nói qua điện thoại", [
+        "highpass=f=300", "lowpass=f=3400", "aresample=8000", f"aresample={SAMPLE_RATE}",
+        "acompressor=threshold=0.1:ratio=3:makeup=1.8"]),
+    "loa_phuong": ("Loa phường", [
+        "highpass=f=500", "lowpass=f=4000", "equalizer=f=1800:t=q:w=1:g=8", "asoftclip=type=atan",
+        "aecho=0.8:0.6:180|360:0.35|0.2"]),
+    "hoi_truong": ("Hội trường, sân khấu", ["aecho=0.8:0.85:60|120|180:0.35|0.25|0.15"]),
+    "hang_dong": ("Tiếng vọng hang động", ["aecho=0.8:0.9:500|1000:0.4|0.25"]),
+    "thi_tham": ("Thì thầm", [
+        "afftfilt=real='hypot(re,im)*cos((random(0)*2-1)*2*3.14)'"
+        ":imag='hypot(re,im)*sin((random(1)*2-1)*2*3.14)':win_size=128:overlap=0.8",
+        "highpass=f=200"]),
+    "robot": ("Người máy (robot)", [
+        "afftfilt=real='hypot(re,im)*cos(0)':imag='hypot(re,im)*sin(0)':win_size=512:overlap=0.75",
+        "highpass=f=100"]),
+    "soc_chuot": ("Hoạt hình, sóc chuột", _shift(1.5)),
+    "quai_vat": ("Quái vật, phản diện", _shift(0.72) + ["aecho=0.8:0.7:40:0.3"]),
+    "ma_quai": ("Kể chuyện ma", _shift(0.9) + ["aecho=0.8:0.88:90|200:0.4|0.3", "tremolo=f=3:d=0.2"]),
+}
+
+
+def fx_filters(fx: str | None) -> list[str]:
+    return list(FX.get(fx or "", ("", []))[1])
+
+
 def decode_to_pcm(data: bytes, filters: list[str] | None = None) -> bytes:
     args = ["-i", "pipe:0"]
     if filters:
@@ -202,6 +250,20 @@ def decode_to_pcm(data: bytes, filters: list[str] | None = None) -> bytes:
     if len(pcm) % 2:
         pcm = pcm[:-1]
     return pcm
+
+
+def retime_pcm(pcm: bytes, factor: float) -> bytes:
+    """Đọc nhanh/chậm lại (giữ cao độ) một đoạn PCM."""
+    filters = []
+    f = factor
+    while f > 2.0:
+        filters.append("atempo=2.0")
+        f /= 2.0
+    filters.append(f"atempo={f:.4f}")
+    out = run_ffmpeg(["-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", "1", "-i", "pipe:0", "-af", ",".join(filters),
+                      "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "pipe:1"],
+                     input_bytes=pcm)
+    return out[:-1] if len(out) % 2 else out
 
 
 def silence(ms: int) -> bytes:
