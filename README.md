@@ -97,6 +97,8 @@ packaging/       PyInstaller spec, Inno Setup
 tests/           Kiểm thử (pytest)
 ```
 
+Ghi chú bàn giao / việc còn dang dở: xem [HANDOFF.md](HANDOFF.md).
+
 Kiểm thử: `python -m pytest -q`. Chạy thử không cần Internet: `MINKVOICE_FAKE=1 python -m minkvoice`.
 
 ## Lưu ý
