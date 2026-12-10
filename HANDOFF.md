@@ -22,8 +22,12 @@ Chủ dự án báo như trên. Đã kiểm tra bằng đo đạc thật (mạng
    / tường lửa quét HTTPS sẽ lỗi mọi giọng online. Thêm `truststore` (`minkvoice/certs.py`, gọi trong `server.main`): dùng kho chứng chỉ
    Windows, vẫn tin certifi. Trong phiên cloud (có proxy chèn chứng chỉ) đây chính là thứ làm Edge/Google chạy được.
    Thông báo lỗi giờ nói rõ nguyên nhân (`engines.net_hint`: chứng chỉ/diệt virus, 403/đồng hồ lệch, mất mạng, 429).
-   **Chưa biết chắc** máy chủ dự án lỗi vì lý do nào (chưa có thông báo lỗi gốc) — nếu còn lỗi, xin ảnh chụp thông báo hoặc file
-   `minkvoice.log` trong thư mục dữ liệu.
+   Đối chứng: bản 1.5.0 cũ chạy `--selftest --online` dưới Wine trong phiên cloud **vẫn gọi được Edge** → không chứng minh được
+   giọng online là nguyên nhân "lỗi hết"; lỗi chắc chắn đo được là bộ vivos mất dấu (mục 1). truststore chỉ là phòng ngừa.
+   Nếu chủ dự án còn gặp lỗi giọng online, xin ảnh chụp thông báo (giờ đã ghi rõ nguyên nhân) hoặc file `minkvoice.log` trong thư mục dữ liệu.
+5. Bản Windows 1.6.0 build lại trong phiên cloud (Wine): `MinkVoice.exe --selftest --online` → **18/18** (gồm Edge + Google gọi thật,
+   giọng offline vais1000 bằng `piper.exe`). Build PyInstaller dưới Wine ở chế độ nền phải nối ra `| cat > log` (ghi thẳng file thì
+   Python Windows báo "init_sys_streams: Invalid handle"). Gói `proxy_tools` cần tạo wheel bằng `/usr/local/bin/python -m pip wheel --use-pep517`.
 
 Công cụ đo (không nằm trong repo, viết lại nếu cần): tổng hợp từng cặp từ "bả/bã, mả/mã, nghỉ/nghĩ, bảo/bão…", tách cao độ (YIN)
 rồi so độ vút cuối âm tiết; và `faster-whisper` model `small` (`pip install faster-whisper`) nghe lại câu mẫu, tính tỉ lệ sai chữ.
