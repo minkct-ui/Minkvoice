@@ -36,8 +36,8 @@ class SynthResult:
 
 
 EDGE_VOICES = [
-    {"id": "vi-VN-HoaiMyNeural", "name": "Hoài My — Nữ (khuyên dùng)", "gender": "Nữ"},
-    {"id": "vi-VN-NamMinhNeural", "name": "Nam Minh — Nam (khuyên dùng)", "gender": "Nam"},
+    {"id": "vi-VN-HoaiMyNeural", "name": "Hoài My — Nữ miền Nam (khuyên dùng)", "gender": "Nữ"},
+    {"id": "vi-VN-NamMinhNeural", "name": "Nam Minh — Nam miền Nam (khuyên dùng)", "gender": "Nam"},
     {"id": "en-US-AvaMultilingualNeural", "name": "Ava đa ngôn ngữ — Nữ (thử nghiệm)", "gender": "Nữ"},
     {"id": "en-US-EmmaMultilingualNeural", "name": "Emma đa ngôn ngữ — Nữ (thử nghiệm)", "gender": "Nữ"},
     {"id": "en-US-AndrewMultilingualNeural", "name": "Andrew đa ngôn ngữ — Nam (thử nghiệm)", "gender": "Nam"},
@@ -45,8 +45,8 @@ EDGE_VOICES = [
 ]
 
 GOOGLE_VOICES = [
-    {"id": "vi", "name": "Google — Nữ", "gender": "Nữ"},
-    {"id": "vi-slow", "name": "Google — Nữ (đọc chậm)", "gender": "Nữ"},
+    {"id": "vi", "name": "Google — Nữ miền Bắc", "gender": "Nữ"},
+    {"id": "vi-slow", "name": "Google — Nữ miền Bắc (đọc chậm)", "gender": "Nữ"},
 ]
 
 ESPEAK_VOICES = [
@@ -85,6 +85,26 @@ def _proxy() -> str | None:
     return os.environ.get("MINKVOICE_PROXY") or os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or None
 
 
+def net_hint(exc: BaseException) -> str:
+    """Giải thích lỗi mạng bằng lời dễ hiểu (người dùng không chuyên kỹ thuật)."""
+    msg = f"{type(exc).__name__}: {exc}"
+    low = msg.lower()
+    if "certificate" in low or "ssl" in low:
+        why = ("Kết nối bảo mật bị chặn — thường do phần mềm diệt virus / tường lửa đang quét HTTPS. "
+               "Thử tắt tạm tính năng quét web (HTTPS scanning) hoặc thêm MinkVoice vào danh sách tin cậy.")
+    elif "403" in low or "forbidden" in low:
+        why = ("Máy chủ từ chối yêu cầu — thường do đồng hồ máy tính lệch giờ. "
+               "Vào Cài đặt Windows → Thời gian → bật 'Đặt giờ tự động', rồi thử lại.")
+    elif "429" in low or "too many" in low:
+        why = "Máy chủ đang giới hạn vì gửi quá nhiều yêu cầu. Chờ vài phút rồi thử lại."
+    elif any(w in low for w in ("timeout", "timed out", "cannot connect", "getaddrinfo", "name resolution",
+                                "connection", "network", "unreachable", "proxy")):
+        why = "Không kết nối được Internet (hoặc mạng đang chặn máy chủ giọng đọc). Kiểm tra mạng rồi thử lại."
+    else:
+        why = "Lỗi không rõ khi gọi máy chủ giọng đọc."
+    return f"{why} (Chi tiết: {msg[:300]})"
+
+
 async def _edge(text: str, voice: Voice) -> SynthResult:
     try:
         import edge_tts
@@ -111,10 +131,7 @@ async def _edge(text: str, voice: Voice) -> SynthResult:
                 end = (chunk["offset"] + chunk["duration"]) / 10_000
                 words.append((int(start), int(end), chunk["text"]))
     except Exception as exc:
-        raise TTSError(
-            "Không kết nối được máy chủ giọng đọc Microsoft Edge. "
-            "Kiểm tra Internet (hoặc thử engine Google). Chi tiết: " + str(exc)
-        ) from exc
+        raise TTSError("Giọng Microsoft (Hoài My / Nam Minh) lỗi: " + net_hint(exc)) from exc
     if not audio:
         raise TTSError("Máy chủ Edge không trả về âm thanh. Thử lại hoặc đổi giọng.")
     return SynthResult(bytes(audio), words, needs_post=False)
@@ -129,7 +146,7 @@ def _google_sync(text: str, voice: Voice) -> SynthResult:
     try:
         gTTS(text, lang="vi", slow=voice.voice == "vi-slow").write_to_fp(buf)
     except Exception as exc:
-        raise TTSError("Không kết nối được Google TTS. Chi tiết: " + str(exc)) from exc
+        raise TTSError("Giọng Google lỗi: " + net_hint(exc)) from exc
     return SynthResult(buf.getvalue(), [], needs_post=True)
 
 
@@ -168,16 +185,12 @@ def _demo_sync(text: str, voice: Voice) -> SynthResult:
 def _piper_sync(text: str, voice: Voice) -> SynthResult:
     from . import offline
 
-    # voice.voice: "8" (số người đọc của bộ cơ bản) hoặc tên mô hình một giọng ("vais1000")
-    if voice.voice in offline.MODELS and voice.voice != "vivos":
-        model, speaker = voice.voice, 0
-    else:
-        try:
-            model, speaker = "vivos", int(voice.voice)
-        except ValueError as exc:
-            raise TTSFatal("Giọng offline không hợp lệ, hãy chọn lại trong thư viện giọng.") from exc
+    if voice.voice not in offline.MODELS:
+        # id số ("8", "31"…) là bộ 24 giọng "vivos" của bản 1.4–1.5: đã bỏ vì đọc sai dấu thanh
+        raise TTSFatal("Giọng offline này đã bị bỏ vì đọc sai dấu (huyền, hỏi, ngã, nặng). "
+                       "Hãy chọn giọng khác, ví dụ \"Nữ miền Bắc offline\" hoặc \"Google — Nữ miền Bắc\".")
     # tốc độ / cao độ chỉnh bằng ffmpeg sau (như các engine cloud)
-    return SynthResult(offline.synth_wav(text, speaker, model), [], needs_post=True)
+    return SynthResult(offline.synth_wav(text, 0, voice.voice), [], needs_post=True)
 
 
 CLOUD_ENGINES = {"gcloud": ("google", "Google Cloud"), "fpt": ("fpt", "FPT.AI"), "eleven": ("elevenlabs", "ElevenLabs")}

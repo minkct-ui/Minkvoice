@@ -1,5 +1,6 @@
 edge-tts>=7.0
 gTTS>=2.5
+truststore>=0.9
 fastapi>=0.110
 uvicorn>=0.29
 python-multipart>=0.0.9

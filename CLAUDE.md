@@ -7,7 +7,7 @@ mọi thứ cần để làm tiếp phải nằm trong repo (mã nguồn, ghi ch
 1. Đọc `HANDOFF.md` (hiện trạng, việc dang dở, cách build) và `README.md` (tính năng).
 2. Nhánh chính là **`main`** — luôn là bản mới nhất. Nếu phiên đang đứng trên nhánh khác, chạy `git fetch origin main && git merge origin/main`
    trước khi làm.
-3. Chạy `python -m pytest -q` để chắc nền đang xanh (hiện 45 bài).
+3. Chạy `python -m pytest -q` để chắc nền đang xanh (hiện 47 bài).
 4. Bản Windows đã build sẵn nằm ở **nhánh `builds`** của repo (xem mục "Bản build mới nhất" trong `HANDOFF.md`) — không cần build lại nếu chỉ cần thử hoặc gửi cho chủ dự án.
 
 ## Khi kết thúc phiên (làm đủ, vì phiên sẽ bị xoá)

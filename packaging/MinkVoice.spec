@@ -4,7 +4,7 @@ import os
 from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
-hidden = collect_submodules("uvicorn") + ["edge_tts", "gtts", "multipart", "python_multipart"]
+hidden = collect_submodules("uvicorn") + ["edge_tts", "gtts", "multipart", "python_multipart", "truststore"]
 try:
     import webview  # noqa: F401
     hidden += collect_submodules("webview")

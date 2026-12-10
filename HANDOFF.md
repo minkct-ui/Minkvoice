@@ -1,11 +1,37 @@
-# MinkVoice — ghi chú bàn giao (v1.5.0)
+# MinkVoice — ghi chú bàn giao (v1.6.0)
 
 Tài liệu này để người (hoặc phiên Claude) làm tiếp nắm nhanh: đang ở đâu, còn thiếu gì, đã biết gì.
 
+## v1.6.0 — sửa "giọng đọc lỗi hết, toàn miền Nam, không có giọng Bắc" (12/2026)
+
+Chủ dự án báo như trên. Đã kiểm tra bằng đo đạc thật (mạng thật trong phiên cloud), kết quả và cách sửa:
+1. **Bộ 24 giọng offline "vivos" hỏng thật** → đã BỎ. Bảng âm (`phoneme_id_map`) của mô hình `vi-vivos-x-low` không có ký hiệu
+   thanh `2,4,5,6` (huyền, hỏi, ngã, nặng) mà espeak-ng xuất ra → Piper báo `Missing "2","4","5","6"` và bỏ qua, nên
+   "ma / mà / mả / mã / mạ" đọc như nhau. Whisper (small) nghe lại 5 câu mẫu: vivos sai **30–38%** chữ, Edge/Google 8–12%,
+   vais1000 13%. (Mô hình `vi_VN-25hours_single-low` cũng thiếu y như vậy — đừng thêm.) Còn lại 1 giọng offline: vais1000.
+   Bản mới tự xoá file vivos cũ khi khởi động (`offline.remove_legacy`). Id cũ `piper|<số>` báo lỗi rõ ràng (TTSFatal).
+2. **Vùng miền ghi sai**: đo cao độ thanh hỏi/ngã (Bắc: hỏi đi xuống, ngã vút lên; Nam: hai thanh như nhau, hỏi uốn lên).
+   Google Dịch (gTTS) đúng kiểu Bắc (chênh ~+9 bán cung giữa ngã và hỏi). **Hoài My và Nam Minh (Microsoft) đọc hỏi uốn lên →
+   miền Nam**, khớp với tai chủ dự án. Đã đổi nhãn chúng + 29 giọng nhân vật dựng từ chúng sang "Miền Nam".
+   vais1000: tài liệu bộ dữ liệu VAIS-1000 ghi "northern accent" → miền Bắc.
+3. **Thêm 7 giọng miền Bắc miễn phí** (nhóm "Giọng miền Bắc — miễn phí (Google)"): Nữ miền Bắc, đọc chậm, phát thanh viên,
+   cô giáo, bé gái, bà cụ, loa phường Hà Nội — dựng từ giọng Google + tốc độ/cao độ/hiệu ứng ffmpeg. Whisper chấm 10–13% (ngang Edge).
+   **Chưa có giọng NAM miền Bắc miễn phí** (Microsoft/Google không có; Piper không có mô hình đáng tin) — chỉ có ở nhóm cần key:
+   FPT.AI Lê Minh, Google Cloud vi-VN (Wavenet/Neural2 B, D…).
+4. **Giọng online lỗi kết nối**: `edge-tts` (aiohttp) và `gTTS` (requests) chỉ tin bộ chứng chỉ certifi → máy có phần mềm diệt virus
+   / tường lửa quét HTTPS sẽ lỗi mọi giọng online. Thêm `truststore` (`minkvoice/certs.py`, gọi trong `server.main`): dùng kho chứng chỉ
+   Windows, vẫn tin certifi. Trong phiên cloud (có proxy chèn chứng chỉ) đây chính là thứ làm Edge/Google chạy được.
+   Thông báo lỗi giờ nói rõ nguyên nhân (`engines.net_hint`: chứng chỉ/diệt virus, 403/đồng hồ lệch, mất mạng, 429).
+   **Chưa biết chắc** máy chủ dự án lỗi vì lý do nào (chưa có thông báo lỗi gốc) — nếu còn lỗi, xin ảnh chụp thông báo hoặc file
+   `minkvoice.log` trong thư mục dữ liệu.
+
+Công cụ đo (không nằm trong repo, viết lại nếu cần): tổng hợp từng cặp từ "bả/bã, mả/mã, nghỉ/nghĩ, bảo/bão…", tách cao độ (YIN)
+rồi so độ vút cuối âm tiết; và `faster-whisper` model `small` (`pip install faster-whisper`) nghe lại câu mẫu, tính tỉ lệ sai chữ.
+
 ## Hiện trạng
 
-Đã xong và có kiểm thử (`python -m pytest -q` → 45 đạt; `MinkVoice.exe --selftest` → 16/16 trên Wine):
-- Thư viện ~96 giọng (44 miễn phí), 29 giọng nhân vật, 17 hiệu ứng giọng (`voices.py`, `audio.py`).
+Đã xong và có kiểm thử (`python -m pytest -q` → 47 đạt; `--selftest --online` → 18/18 trên Linux có mạng thật):
+- Thư viện ~100 giọng (50 miễn phí: 31 miền Nam từ Microsoft, 7 miền Bắc từ Google, 12 đa ngôn ngữ), 17 hiệu ứng giọng (`voices.py`, `audio.py`).
 - Giọng cao cấp qua API key: Google Cloud, FPT.AI, ElevenLabs (`cloud.py`, `config.py`).
 - Lồng tiếng theo SRT/VTT, nhập .txt/.docx/.srt/.vtt, cân âm lượng -16 LUFS.
 - Giọng offline Piper (`offline.py`).
@@ -14,12 +40,12 @@ Tài liệu này để người (hoặc phiên Claude) làm tiếp nắm nhanh: 
 
 ## Chưa kiểm chứng (nên thử trên máy thật có Internet)
 
-- Giọng thật của Edge, FPT.AI, Google Cloud, ElevenLabs: môi trường dựng app bị chặn mạng, ảnh chụp dùng âm demo.
+- Edge + Google **đã gọi thật** ở v1.6.0 (mọi giọng miễn phí đều tạo được). FPT.AI, Google Cloud, ElevenLabs vẫn chưa gọi thật (chưa có key).
   Phần cloud viết theo tài liệu công khai + kiểm thử giả lập. Nếu lỗi khi nhập key, xem `cloud.py`
   (header FPT hiện gửi cả `api-key` và `api_key`; danh sách giọng Google dự phòng trong `voices.GCP_FALLBACK`).
 - Bản Windows mới chỉ chạy thử dưới Wine, chưa thử trên Windows thật (SmartScreen sẽ cảnh báo vì chưa ký số).
 
-## Giọng offline (Piper) — đã xong (v1.4.0), thêm giọng HD ở v1.5.0
+## Giọng offline (Piper) — v1.4.0, HD v1.5.0, **v1.6.0 bỏ bộ vivos (đọc sai dấu), chỉ còn vais1000** — phần dưới là lịch sử
 
 - `offline.py`: tải chương trình `piper` + mô hình `vi-vivos-x-low` từ GitHub releases của rhasspy/piper (≈48 MB) vào
   `<dữ liệu>/models/piper`, giải nén an toàn (chặn zip-slip / symlink lạ), đọc thử một câu rồi mới thay bản cài,

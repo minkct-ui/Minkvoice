@@ -309,8 +309,7 @@ async function previewVoice(id, btn) {
 /* ---------------- API key ---------------- */
 /* ---------------- giọng offline ---------------- */
 const OFFLINE_NOTE = {
-  vivos: 'Bộ giọng cơ bản: 12 nam + 12 nữ, nhiều tông trầm / vừa / cao. Tải khoảng 50 MB (gồm cả chương trình đọc).',
-  vais1000: 'Một giọng nữ, mô hình cỡ vừa, âm thanh 22 kHz (cao hơn bộ cơ bản). Tải thêm khoảng 63 MB.',
+  vais1000: 'Một giọng nữ miền Bắc, đọc đủ dấu, âm thanh 22 kHz. Lần đầu tải khoảng 85 MB (gồm cả chương trình đọc).',
 };
 async function loadOffline() {
   const st = await api('/api/offline');
@@ -324,7 +323,7 @@ async function loadOffline() {
       <div class="row wrap"><span class="spacer"></span>
         ${m.installed
           ? `<button class="ghost" data-off-del="${id}" title="Gỡ khỏi máy">${icon('trash')} Gỡ</button>`
-          : `<button class="primary" data-off-add="${id}">${icon('download')} Tải về (${m.mb} MB)</button>`}</div>
+          : `<button class="primary" data-off-add="${id}">${icon('download')} Tải về (${m.download_mb || m.mb} MB)</button>`}</div>
     </div>`).join('');
   $$('[data-off-add]', box).forEach(b => b.onclick = async () => {
     try {

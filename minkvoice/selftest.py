@@ -93,17 +93,11 @@ def run_selftest(online: bool = False) -> int:
         if not offline.installed():
             print("         chưa tải giọng offline (Cài đặt → Giọng offline) — bỏ qua")
             return
-        req = pipeline.TTSRequest(text="Xin chào các bạn, đây là giọng offline.", voice=Voice(engine="piper", voice="8"),
-                                  preview=True)
+        req = pipeline.TTSRequest(text="Xin chào các bạn, đây là giọng nữ miền Bắc offline.",
+                                  voice=Voice(engine="piper", voice="vais1000"), preview=True)
         m = asyncio.run(pipeline.generate(req))
         assert m["duration_ms"] > 1000, m["duration_ms"]
         print(f"         đọc offline {m['duration_ms']} ms")
-        if offline.model_installed("vais1000"):
-            req = pipeline.TTSRequest(text="Xin chào các bạn, đây là giọng offline chất lượng cao.",
-                                      voice=Voice(engine="piper", voice="vais1000"), preview=True)
-            m = asyncio.run(pipeline.generate(req))
-            assert m["duration_ms"] > 1000, m["duration_ms"]
-            print(f"         đọc offline HD {m['duration_ms']} ms")
     _step("Giọng offline Piper", piper, results)
 
     if online:
@@ -121,6 +115,14 @@ def run_selftest(online: bool = False) -> int:
             assert len(m2["cues"]) == 2
             return m
         _step("Giọng đọc thật Microsoft Edge (cần mạng)", tts_online, results)
+
+        def google_online():
+            req = pipeline.TTSRequest(text="Xin chào, đây là giọng nữ miền Bắc.", voice=Voice(engine="google", voice="vi"),
+                                      preview=True)
+            m = asyncio.run(pipeline.generate(req))
+            assert m["duration_ms"] > 1000, m["duration_ms"]
+            print("         thời lượng", m["duration_ms"], "ms")
+        _step("Giọng đọc thật Google miền Bắc (cần mạng)", google_online, results)
 
     if meta:
         work = tempfile.mkdtemp(prefix="mv-selftest-")

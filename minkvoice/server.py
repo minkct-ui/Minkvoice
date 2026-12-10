@@ -170,7 +170,7 @@ def offline_status():
 
 
 class OfflineIn(BaseModel):
-    model: str = Field("vivos", pattern="^(vivos|vais1000)$")
+    model: str = Field("vais1000", pattern="^(vais1000)$")
 
 
 @app.post("/api/offline/install")
@@ -621,6 +621,8 @@ def _run_window(url: str, server) -> bool:
 
 def main(argv: list[str] | None = None) -> None:
     import argparse
+
+    from .certs import use_system_certs
     import webbrowser
 
     parser = argparse.ArgumentParser(description="MinkVoice — tạo giọng nói tiếng Việt")
@@ -633,6 +635,11 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     setup_logging()
+    use_system_certs()
+    try:
+        offline.remove_legacy()  # dọn bộ giọng offline cũ (đọc sai dấu) của bản 1.4–1.5
+    except Exception:  # noqa: BLE001
+        pass
     if args.selftest:
         from .selftest import run_selftest
 

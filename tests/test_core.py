@@ -294,25 +294,28 @@ def piper_env(tmp_path, monkeypatch):
     return offline
 
 
-def _fake_install(root):
+def _fake_install(root, legacy=False):
+    from minkvoice import offline
     (root / "piper").mkdir(parents=True)
     (root / "piper" / "piper").write_bytes(b"#!/bin/sh\n")
-    (root / "vi-vivos-x-low.onnx").write_bytes(b"x")
-    (root / "vi-vivos-x-low.onnx.json").write_text("{}")
+    (root / offline.HD_FILE).write_bytes(b"x")
+    (root / (offline.HD_FILE + ".json")).write_text("{}")
+    if legacy:  # bộ "vivos" của bản 1.4–1.5 còn sót trên máy
+        (root / "vi-vivos-x-low.onnx").write_bytes(b"x")
+        (root / "vi-vivos-x-low.onnx.json").write_text("{}")
 
 
 def test_offline_catalog_locked_until_installed(piper_env, tmp_path):
     from minkvoice import voices
     offline = piper_env
     vs = [v for v in voices.catalog() if v["engine"] == "piper"]
-    assert len(vs) == 25 and sum(v["gender"] == "nam" for v in vs) == 12  # 24 giọng cơ bản + 1 giọng HD
-    assert all(v["locked"] and v["service"] == "offline" and v["tier"] == "offline" for v in vs)
-    assert len({v["id"] for v in vs}) == 25
+    # chỉ còn 1 giọng nữ miền Bắc (bộ 24 giọng vivos đã bỏ vì đọc sai dấu)
+    assert [v["id"] for v in vs] == ["piper|vais1000"]
+    assert vs[0]["locked"] and vs[0]["service"] == "offline" and vs[0]["region"] == "bac"
     _fake_install(tmp_path / "pp")
     assert offline.installed()
     vs = {v["id"]: v for v in voices.catalog() if v["engine"] == "piper"}
-    assert not any(v["locked"] for k, v in vs.items() if k != "piper|vais1000")
-    assert vs["piper|vais1000"]["locked"]  # gói HD là bản tải thêm, chưa tải thì vẫn khoá
+    assert not vs["piper|vais1000"]["locked"]
 
 
 def test_piper_engine_command_and_errors(piper_env, tmp_path, monkeypatch):
@@ -320,7 +323,7 @@ def test_piper_engine_command_and_errors(piper_env, tmp_path, monkeypatch):
     from minkvoice import engines
     from minkvoice.engines import TTSFatal
     offline = piper_env
-    voice = Voice(engine="piper", voice="8")
+    voice = Voice(engine="piper", voice="vais1000")
     with pytest.raises(TTSFatal):  # chưa tải giọng
         asyncio.run(engines.synthesize("Xin chào", voice))
     _fake_install(tmp_path / "pp")
@@ -334,15 +337,18 @@ def test_piper_engine_command_and_errors(piper_env, tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, b"", b"")
     monkeypatch.setattr(offline.subprocess, "run", fake_run)
     res = asyncio.run(engines.synthesize("Xin chào\ncác bạn", voice))
-    assert seen["cmd"][seen["cmd"].index("-s") + 1] == "8"
+    assert seen["cmd"][seen["cmd"].index("-s") + 1] == "0"
+    assert seen["cmd"][seen["cmd"].index("-m") + 1].endswith(offline.HD_FILE)
     assert seen["input"] == "Xin chào các bạn".encode("utf-8")  # xuống dòng được gộp: Piper coi mỗi dòng là một câu
     assert res.audio.startswith(b"RIFF") and res.needs_post
-    with pytest.raises(TTSFatal):
-        asyncio.run(engines.synthesize("a", Voice(engine="piper", voice="không-phải-số")))
+    # giọng cũ của bộ vivos (id số) -> báo rõ đã bỏ, không thử lại
+    for old in ("8", "không-phải-số"):
+        with pytest.raises(TTSFatal, match="sai dấu"):
+            asyncio.run(engines.synthesize("a", Voice(engine="piper", voice=old)))
 
     monkeypatch.setattr(offline.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b"boom\n"))
     with pytest.raises(offline.OfflineError, match="boom"):
-        offline.synth_wav("Xin chào", 3)
+        offline.synth_wav("Xin chào")
 
 
 def test_offline_extract_blocks_unsafe_archives(piper_env, tmp_path):
@@ -380,27 +386,38 @@ def test_offline_extract_blocks_unsafe_archives(piper_env, tmp_path):
 
 def test_offline_install_and_uninstall(piper_env, tmp_path, monkeypatch):
     import io
+    import json
     import tarfile
     offline = piper_env
-    model_tgz, piper_tgz = tmp_path / "m.tgz", tmp_path / "p.tgz"
-    for path, files in ((model_tgz, {offline.MODEL_NAME: b"onnx", offline.MODEL_NAME + ".json": b"{}"}),
-                        (piper_tgz, {"piper/piper": b"#!/bin/sh\n"})):
-        with tarfile.open(path, "w:gz") as t:
-            for name, data in files.items():
-                info = tarfile.TarInfo(name)
-                info.size = len(data)
-                t.addfile(info, io.BytesIO(data))
+    piper_tgz = tmp_path / "p.tgz"
+    with tarfile.open(piper_tgz, "w:gz") as t:
+        data = b"#!/bin/sh\n"
+        info = tarfile.TarInfo("piper/piper")
+        info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
 
     def fake_download(url, dest, lo, hi, progress, cancel, min_bytes):
         import shutil
-        shutil.copy(model_tgz if url == offline.MODEL_URL else piper_tgz, dest)
+        if url == offline.HD_URLS[0]:
+            open(dest, "wb").write(b"onnx")
+        elif url == offline.HD_URLS[1]:
+            open(dest, "w", encoding="utf-8").write(json.dumps({"phoneme_id_map": {"a": [1]}}))
+        else:
+            shutil.copy(piper_tgz, dest)
         progress(hi, "tải")
     monkeypatch.setattr(offline, "_download", fake_download)
     calls = []
     monkeypatch.setattr(offline, "_run_piper", lambda exe, model, text, sid: calls.append((exe, sid)) or b"RIFF")
+    # máy còn bộ vivos của bản cũ -> cài xong thì dọn đi
+    root = tmp_path / "pp"
+    root.mkdir()
+    (root / "vi-vivos-x-low.onnx").write_bytes(b"x")
+    assert offline.status()["models"]["vais1000"]["download_mb"] == offline.PIPER_MB + 63
     steps = []
     st = offline.install(lambda f, m: steps.append(f))
-    assert st["installed"] and steps[-1] == 1.0 and calls and calls[0][1] == offline.SPEAKERS[0][0]
+    assert st["installed"] and steps[-1] == 1.0 and calls and calls[0][1] == 0
+    assert not (root / "vi-vivos-x-low.onnx").exists()
+    assert st["models"]["vais1000"]["download_mb"] == 63  # đã có Piper -> chỉ còn mô hình
     assert not os.path.exists(offline.base_dir() + ".partial")
     assert not offline.uninstall()["installed"]
 
@@ -455,15 +472,14 @@ def test_offline_hd_model_install_patch_and_routing(piper_env, tmp_path, monkeyp
     monkeypatch.setattr(offline, "_run_piper", lambda exe, model, text, sid: calls.append((model, sid)) or b"RIFF")
     steps = []
     st = offline.install(lambda f, m: steps.append(f), model="vais1000")
-    assert st["models"]["vais1000"]["installed"] and not st["models"]["vivos"]["installed"] and not st["installed"]
+    assert st["models"]["vais1000"]["installed"] and st["installed"] and list(st["models"]) == ["vais1000"]
     assert steps == sorted(steps) and steps[-1] == 1.0
     assert calls[0][0].endswith("stage/" + offline.HD_FILE) or calls[0][0].endswith(offline.HD_FILE)
     patched = json.load(open(os.path.join(offline.base_dir(), offline.HD_FILE + ".json"), encoding="utf-8"))
     assert set(patched["phoneme_id_map"]) == {"a", "b"}
-    # giọng HD mở khoá trong thư viện, giọng cơ bản vẫn khoá
     vs = {v["id"]: v for v in voices.catalog() if v["engine"] == "piper"}
-    assert not vs["piper|vais1000"]["locked"] and vs["piper|8"]["locked"]
-    # định tuyến engine: "vais1000" -> mô hình HD (người đọc 0); số -> bộ cơ bản
+    assert not vs["piper|vais1000"]["locked"]
+    # định tuyến engine: "vais1000" -> mô hình HD (người đọc 0)
     seen = []
 
     def fake_run(cmd, input=None, **kw):
@@ -476,19 +492,33 @@ def test_offline_hd_model_install_patch_and_routing(piper_env, tmp_path, monkeyp
     monkeypatch.setattr(offline.subprocess, "run", fake_run)
     asyncio.run(engines.synthesize("Xin chào", Voice(engine="piper", voice="vais1000")))
     assert seen[-1][seen[-1].index("-m") + 1].endswith(offline.HD_FILE)
-    with pytest.raises(engines.TTSFatal):  # gói cơ bản chưa cài
-        asyncio.run(engines.synthesize("Xin chào", Voice(engine="piper", voice="8")))
     # gỡ riêng gói HD -> hết mô hình thì xoá luôn Piper
     assert not offline.uninstall("vais1000")["models"]["vais1000"]["installed"]
     assert not os.path.exists(offline.base_dir())
 
 
-def test_offline_uninstall_one_model_keeps_other(piper_env, tmp_path):
+def test_offline_uninstall_removes_legacy_vivos(piper_env, tmp_path):
     offline = piper_env
-    _fake_install(tmp_path / "pp")
-    (tmp_path / "pp" / offline.HD_FILE).write_bytes(b"x")
-    (tmp_path / "pp" / (offline.HD_FILE + ".json")).write_text("{}")
-    assert offline.model_installed("vivos") and offline.model_installed("vais1000")
+    _fake_install(tmp_path / "pp", legacy=True)
+    assert offline.model_installed("vais1000")
     st = offline.uninstall("vais1000")
-    assert st["models"]["vivos"]["installed"] and not st["models"]["vais1000"]["installed"]
-    assert offline.installed()
+    assert not st["installed"] and not os.path.exists(offline.base_dir())
+
+
+def test_voice_regions_match_measured_accents():
+    """Vùng miền đo bằng thanh hỏi/ngã (xem voices.py): Microsoft = miền Nam, Google + offline = miền Bắc."""
+    from minkvoice import voices
+    free = {v["id"]: v for v in voices.FREE_VOICES}
+    assert free["edge|vi-VN-HoaiMyNeural"]["region"] == "nam" and free["edge|vi-VN-NamMinhNeural"]["region"] == "nam"
+    assert all(v["region"] == "nam" for v in free.values() if v["engine"] == "edge" and not v["id"].startswith("edge|en")
+               and v["region"] != "khac")
+    bac = [v for v in free.values() if v["region"] == "bac"]
+    assert bac and all(v["engine"] == "google" for v in bac) and len(bac) >= 5
+    assert "miền Bắc" not in free["edge|vi-VN-HoaiMyNeural"]["desc"]
+
+
+def test_net_hint_explains_common_failures():
+    from minkvoice.engines import net_hint
+    assert "diệt virus" in net_hint(Exception("SSLCertVerificationError: certificate verify failed"))
+    assert "đồng hồ" in net_hint(Exception("WSServerHandshakeError: 403, message='Invalid response status'"))
+    assert "Internet" in net_hint(OSError("Cannot connect to host speech.platform.bing.com:443"))

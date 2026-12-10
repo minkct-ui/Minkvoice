@@ -33,12 +33,13 @@ G_EDGE = "Microsoft Edge — miễn phí"
 G_CHAR = "Giọng nhân vật — miễn phí"
 G_FUN = "Giọng hiệu ứng vui — miễn phí"
 G_ML = "Giọng đa ngôn ngữ — thử nghiệm"
+G_BAC = "Giọng miền Bắc — miễn phí (Google)"
 
 FREE_VOICES = [
     _v(f"edge|{HM}", "Hoài My", "edge", HM, "nu", "thanh_nien", group=G_EDGE, stars=5,
-       desc="Nữ miền Bắc, tự nhiên, rõ ràng — hợp mọi loại video", tags=["khuyên dùng"]),
+       desc="Nữ, giọng miền Nam, tự nhiên, rõ ràng — hợp mọi loại video", tags=["khuyên dùng"]),
     _v(f"edge|{NM}", "Nam Minh", "edge", NM, "nam", "thanh_nien", group=G_EDGE, stars=5,
-       desc="Nam miền Bắc, chắc giọng — hợp review, tin tức, thuyết minh", tags=["khuyên dùng"]),
+       desc="Nam, giọng miền Nam, chắc giọng — hợp review, tin tức, thuyết minh", tags=["khuyên dùng"]),
     # --- giọng nhân vật dựng từ 2 giọng gốc ---
     _v("p|thieu-nu", "Thiếu nữ trong trẻo", "edge", HM, "nu", "thanh_nien", group=G_CHAR, rate=6, pitch=12,
        fx="trong_treo", desc="Tươi sáng, trẻ trung — vlog, mỹ phẩm, TikTok"),
@@ -115,9 +116,30 @@ FREE_VOICES += [
        desc="Giọng nước ngoài nói tiếng Việt — hợp vai người nước ngoài, video vui")
     for vid, name, g in _ML
 ]
+# Vùng miền đã kiểm tra bằng đo cao độ thanh hỏi / ngã (12/2026): miền Bắc đọc hỏi đi xuống, ngã vút lên cao;
+# miền Nam đọc hỏi và ngã giống nhau (uốn lên). Hai giọng Microsoft (Hoài My, Nam Minh) đọc hỏi uốn lên -> miền Nam,
+# đúng như chủ dự án nghe thấy. Giọng Google đọc chuẩn Bắc. Mọi giọng nhân vật ở trên dựng từ 2 giọng Microsoft -> miền Nam.
+for _x in FREE_VOICES:
+    if _x["engine"] == "edge" and _x["region"] == "bac":
+        _x["region"] = "nam"
+
+# Giọng miền Bắc miễn phí: dựng từ giọng Google (nữ, chuẩn Bắc). Tốc độ / cao độ / hiệu ứng chỉnh tại máy bằng ffmpeg.
 FREE_VOICES += [
-    _v("google|vi", "Google Dịch", "google", "vi", "nu", "thanh_nien", group="Google Dịch — miễn phí, dự phòng",
-       stars=3, desc="Giọng chị Google quen thuộc — dùng khi Edge lỗi mạng"),
+    _v("google|vi", "Nữ miền Bắc (Google)", "google", "vi", "nu", "thanh_nien", group=G_BAC, stars=4,
+       desc="Giọng nữ chuẩn Hà Nội quen thuộc, đọc rõ từng dấu — tin tức, hướng dẫn, bài giảng",
+       tags=["khuyên dùng", "miền Bắc"]),
+    _v("google|vi-slow", "Nữ miền Bắc đọc chậm", "google", "vi-slow", "nu", "thanh_nien", group=G_BAC, stars=3,
+       desc="Đọc chậm, rõ ràng — học tiếng Việt, người lớn tuổi nghe"),
+    _v("p|bac-tin-tuc", "Phát thanh viên miền Bắc", "google", "vi", "nu", "trung_nien", group=G_BAC, stars=3, rate=8,
+       fx="phat_thanh", desc="Nhanh, đều, rõ tiếng — bản tin, thông báo"),
+    _v("p|bac-co-giao", "Cô giáo miền Bắc", "google", "vi", "nu", "trung_nien", group=G_BAC, stars=3, rate=-8,
+       pitch=-6, fx="tram_am", desc="Chậm rãi, ấm — bài giảng, truyện cho bé"),
+    _v("p|bac-be-gai", "Bé gái miền Bắc", "google", "vi", "nu", "tre_em", group=G_BAC, stars=3, rate=4, pitch=18,
+       fx="tre_em", desc="Giọng em bé — truyện thiếu nhi, hoạt hình"),
+    _v("p|bac-ba-cu", "Bà cụ miền Bắc", "google", "vi", "nu", "cao_tuoi", group=G_BAC, stars=3, rate=-15,
+       pitch=-12, fx="gia", desc="Giọng bà, chậm và run nhẹ — truyện cổ tích, chuyện xưa"),
+    _v("p|bac-loa-phuong", "Loa phường Hà Nội", "google", "vi", "nu", "trung_nien", group=G_BAC, stars=3, rate=-4,
+       fx="loa_phuong", desc="Thông báo kiểu loa phường — video hài, meme"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -202,32 +224,20 @@ def _eleven_entry(v: dict) -> dict:
               desc=("Giọng của bạn · " if mine else "") + (desc or "Giọng ElevenLabs đọc tiếng Việt"))
 
 
-G_OFFLINE = "Giọng offline (không cần Internet — tải 50 MB một lần)"
+G_OFFLINE = "Giọng offline (không cần Internet — tải một lần)"
 
 
 def _offline_voices() -> list[dict]:
-    """Giọng Piper: 1 giọng nữ HD (gói tải thêm) + 24 giọng cơ bản (12 nam, 12 nữ). Khoá cho tới khi người dùng tải về."""
+    """Giọng Piper: 1 giọng nữ miền Bắc. Khoá cho tới khi người dùng tải về."""
     if not offline.build():
         return []
     out = []
-    hd = _v("piper|vais1000", "Nữ offline HD", "piper", "vais1000", "nu", "thanh_nien", "bac", group=G_OFFLINE, stars=3,
-            tier="offline", service="offline",
-            desc="Mô hình cỡ vừa, âm thanh 22 kHz — chất lượng âm thanh cao hơn bộ cơ bản; chạy hoàn toàn offline (tải thêm 63 MB)",
-            tags=["offline", "HD"])
+    hd = _v("piper|vais1000", "Nữ miền Bắc offline", "piper", "vais1000", "nu", "thanh_nien", "bac", group=G_OFFLINE,
+            stars=3, tier="offline", service="offline",
+            desc="Chạy hoàn toàn trên máy, không cần mạng; đọc đủ dấu, âm thanh 22 kHz. Tải một lần khoảng 85 MB",
+            tags=["offline", "miền Bắc"])
     hd["locked"] = not offline.model_installed("vais1000")
     out.append(hd)
-    ready = offline.model_installed("vivos")
-    for gender in ("nam", "nu"):
-        group = [s for s in offline.SPEAKERS if s[1] == gender]
-        n = len(group)
-        for i, (sid, _g, _f0) in enumerate(group):
-            tone = "trầm" if i < n // 3 else ("vừa" if i < 2 * n // 3 else "cao")
-            e = _v(f"piper|{sid}", f"{'Nam' if gender == 'nam' else 'Nữ'} offline {i + 1} · {tone}", "piper", str(sid),
-                   gender, "thanh_nien", "bac", group=G_OFFLINE, stars=2, tier="offline", service="offline",
-                   desc="Chạy ngay trên máy bạn, không cần mạng. Chất lượng vừa phải — hợp khi mất mạng hoặc cần nhiều giọng khác nhau",
-                   tags=["offline"])
-            e["locked"] = not ready
-            out.append(e)
     return out
 
 
