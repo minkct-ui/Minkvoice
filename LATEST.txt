@@ -1,0 +1,8 @@
+Phiên bản mới nhất: MinkVoice 1.6.0 (sửa giọng offline đọc sai dấu, thêm 7 giọng miền Bắc, ghi đúng vùng miền, giọng online bền hơn)
+Build từ mã nguồn của commit 0ddffce (nhánh main)
+Ngày build: 2026-12-10
+Kiểm tra: pytest 47/47; MinkVoice.exe --selftest --online 18/18 (Wine, gọi thật giọng Microsoft + Google, giọng offline miền Bắc); bộ cài Setup.exe cài im lặng + selftest 16/16 dưới Wine. Chưa thử trên Windows thật.
+
+SHA-256:
+bd99716be68a9176169c06c3b88e2ebbf19628766525911e42b2e78dba0cf4af  MinkVoice-1.6.0-Setup.exe
+b53df6bf1cdedfa760ac8163dc2c025f4c4be95661b300652758a46ea4f6efe2  MinkVoice-1.6.0-windows-portable.zip

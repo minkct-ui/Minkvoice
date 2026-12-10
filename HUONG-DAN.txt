@@ -1,0 +1,28 @@
+MINKVOICE 1.6.0 — PHẦN MỀM CHUYỂN VĂN BẢN THÀNH GIỌNG NÓI TIẾNG VIỆT
+
+Trong gói này có 2 bản, chọn MỘT trong hai:
+
+1) MinkVoice-1.6.0-Setup.exe  (KHUYÊN DÙNG — bản cài đặt)
+   - Bấm đúp, bấm Next, xong. Không cần quyền quản trị.
+   - Có biểu tượng trong Start Menu (và Desktop nếu bạn tick chọn).
+   - Gỡ cài đặt: Settings > Apps > MinkVoice. Cài bản mới đè lên bản cũ thì dữ liệu của bạn vẫn còn.
+
+2) MinkVoice-1.6.0-windows-portable.zip  (bản mang theo, không cần cài)
+   - Giải nén ra một thư mục bất kỳ (ví dụ trên USB), bấm đúp MinkVoice.exe.
+   - Mọi dữ liệu nằm trong thư mục "data" ngay cạnh, xoá thư mục là sạch.
+
+LẦN ĐẦU MỞ: Windows có thể hiện cảnh báo SmartScreen (vì phần mềm chưa mua chữ ký số).
+Bấm "More info" (Thông tin thêm) rồi "Run anyway" (Vẫn chạy). Đây là cảnh báo bình thường với phần mềm mới.
+
+GIỌNG ĐỌC (bản 1.6.0):
+- Giọng miền Nam: Hoài My (nữ), Nam Minh (nam) và các giọng nhân vật dựng từ hai giọng này — cần Internet.
+- Giọng miền Bắc: trong Thư viện giọng bấm "Vùng miền > Bắc" — 7 giọng nữ miễn phí (Nữ miền Bắc, đọc chậm,
+  phát thanh viên, cô giáo, bé gái, bà cụ, loa phường Hà Nội) — cần Internet.
+  Giọng NAM miền Bắc hiện chỉ có khi nhập API key (FPT.AI "Lê Minh" có gói miễn phí, hoặc Google Cloud).
+- Không có mạng: tab "Cài đặt" > "Giọng offline" > Tải về (khoảng 85 MB, một lần) → giọng nữ miền Bắc offline.
+  (24 giọng offline của bản cũ đã bỏ vì đọc sai dấu.)
+
+NẾU GIỌNG ĐỌC BÁO LỖI: đọc dòng thông báo — app sẽ nói rõ là mất mạng, phần mềm diệt virus chặn kết nối,
+hay đồng hồ máy tính lệch giờ. Nếu vẫn không được, gửi ảnh chụp thông báo lỗi cho người hỗ trợ.
+
+Mã nguồn và các bản mới nhất: https://github.com/minkct-ui/Minkvoice (nhánh builds)
